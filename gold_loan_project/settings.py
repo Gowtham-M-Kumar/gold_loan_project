@@ -58,8 +58,15 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'gold_loan',
     'goldrate',
+    'django_crontab',
     
 ]
+
+# CRON JOBS
+CRONJOBS = [
+    ('0 8 * * *', 'gold_loan.tasks.daily_interest_cron'),
+]
+
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',

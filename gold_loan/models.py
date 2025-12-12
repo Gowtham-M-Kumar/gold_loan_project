@@ -241,6 +241,30 @@ class Loan(TimeStampedModel):
             ])
 
         return quantize_money(new_interest)
+    
+    
+    @classmethod
+    def accrue_interest_for_all_loans(cls, up_to_date=None):
+        """
+        Run this daily (at 8AM) to calculate and append interest for all active loans.
+        """
+        if up_to_date is None:
+            up_to_date = timezone.localdate()
+
+        loans = cls.objects.filter(status=cls.STATUS_ACTIVE)
+
+        results = []
+        for loan in loans:
+            # calculate interest from last_interest_calculated_date up to today
+            interest = loan.accrue_interest_up_to(up_to_date)
+            if interest > 0:
+                results.append({
+                    "loan_number": loan.loan_number,
+                    "interest_added": interest,
+                    "new_pending_interest": loan.pending_interest,
+                })
+        return results
+
 
     def total_interest_paid(self) -> Decimal:
         total = self.payments.aggregate(total=Sum("interest_component"))["total"]
