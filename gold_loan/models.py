@@ -1,3 +1,4 @@
+
 import uuid
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP, getcontext
@@ -9,7 +10,6 @@ from django.utils import timezone
 
 User = get_user_model()
 getcontext().prec = 28
-
 
 
 def quantize_money(d: Decimal) -> Decimal:
@@ -111,6 +111,12 @@ class OTPRequest(TimeStampedModel):
 
 
 INTEREST_YEAR_DAYS = Decimal("365")
+
+
+
+# LOAN MODEL
+
+
 class Loan(TimeStampedModel):
     STATUS_DRAFT = 'draft'
     STATUS_ACTIVE = 'active'
@@ -136,23 +142,15 @@ class Loan(TimeStampedModel):
         max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT
     )
 
-    # LOAN DETAILS
     total_actual_grams = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     approved_net_grams = models.DecimalField(max_digits=10, decimal_places=2)
     price_per_gram = models.DecimalField(max_digits=10, decimal_places=2)
 
     interest_rate = models.DecimalField(max_digits=5, decimal_places=2)
+    interest_period_days = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
 
-    interest_period_days = models.PositiveIntegerField(
-        default=1,
-        validators=[MinValueValidator(1)],
-        help_text="Number of days used for preview/period interest (kept for backward compatibility)."
-    )
-
-    # PRINCIPAL
     total_loan_amount = models.DecimalField(max_digits=12, decimal_places=2)
 
-    # INTEREST
     pending_interest = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     total_interest_accrued = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     last_interest_calculated_date = models.DateField(blank=True, null=True)
@@ -166,7 +164,6 @@ class Loan(TimeStampedModel):
     pledge_bank_address = models.TextField(blank=True)
     pledge_receipt_no = models.CharField(max_length=100, blank=True)
 
-    # NEW FIELD — needed for Closed Loans page
     closed_date = models.DateField(null=True, blank=True)
 
     class Meta:
@@ -175,17 +172,12 @@ class Loan(TimeStampedModel):
     def __str__(self):
         return f'Loan {self.loan_number}'
 
-    # ----------------------------
-    # GENERATE LOAN NUMBER + SAVE
-    # ----------------------------
     def save(self, *args, **kwargs):
         if not self.loan_number:
             self.loan_number = self._generate_loan_number()
 
-        # recalculated principal amount
         self.total_loan_amount = self._calculate_total_amount()
 
-        # initialize interest start date
         if not self.last_interest_calculated_date:
             self.last_interest_calculated_date = timezone.localdate()
 
@@ -201,11 +193,11 @@ class Loan(TimeStampedModel):
         grams = self.approved_net_grams or Decimal("0")
         return quantize_money(price * grams)
 
-    # ----------------------------
-    # INTEREST CALCULATION LOGIC
-    # ----------------------------
+    ###############################################
+    # FIXED INTEREST LOGIC — principal_remaining()
+    ###############################################
     def daily_interest_amount(self) -> Decimal:
-        principal = Decimal(self.total_loan_amount)
+        principal = self.principal_remaining()   # FIX APPLIED HERE
         rate = Decimal(self.interest_rate)
 
         if principal <= 0 or rate <= 0:
@@ -250,9 +242,6 @@ class Loan(TimeStampedModel):
 
         return quantize_money(new_interest)
 
-    # ----------------------------
-    # PAYMENT LOGIC
-    # ----------------------------
     def total_interest_paid(self) -> Decimal:
         total = self.payments.aggregate(total=Sum("interest_component"))["total"]
         return quantize_money(total or Decimal("0.00"))
@@ -262,10 +251,6 @@ class Loan(TimeStampedModel):
         return quantize_money(total or Decimal("0.00"))
 
     def principal_remaining(self) -> Decimal:
-        """
-        Returns the current outstanding principal.
-        Calculated as Original Loan Amount - Total Principal Paid.
-        """
         remaining = self.total_loan_amount - self.total_principal_paid()
         return max(quantize_money(remaining), Decimal("0.00"))
 
@@ -273,30 +258,19 @@ class Loan(TimeStampedModel):
     def remaining_due(self):
         return quantize_money(self.principal_remaining() + self.pending_interest)
 
-    # ----------------------------
-    # LOAN CLOSURE HELPERS
-    # ----------------------------
-
     def is_fully_closed(self) -> bool:
-        """Return True when no principal and no interest is pending."""
         return self.principal_remaining() <= 0 and self.pending_interest <= 0
 
     def close_loan(self):
-        """Mark loan as closed."""
         self.status = self.STATUS_CLOSED
         self.closed_date = timezone.localdate()
         self.save(update_fields=["status", "closed_date", "updated_at"])
 
-    # ----------------------------
-    # APPLY PAYMENT
-    # ----------------------------
     def apply_payment(self, amount: Decimal, payment_date: date | None = None) -> dict:
         if payment_date is None:
             payment_date = timezone.localdate()
 
         amount = quantize_money(amount)
-
-        # Snapshot current principal before this payment is recorded in DB
         current_principal_remaining = self.principal_remaining()
 
         if amount <= 0:
@@ -307,32 +281,22 @@ class Loan(TimeStampedModel):
                 "remaining_interest": self.pending_interest,
             }
 
-        # 1) First accrue interest
         self.accrue_interest_up_to(payment_date)
 
-        # 2) Apply amount to interest
         interest_deducted = min(self.pending_interest, amount)
         amount -= interest_deducted
 
-        # 3) Apply remaining to principal
         principal_deducted = Decimal("0.00")
         if amount > 0:
             principal_deducted = min(current_principal_remaining, amount)
 
-        # Update fields
         self.pending_interest = quantize_money(self.pending_interest - interest_deducted)
 
-        # NOTE: We do NOT update total_loan_amount because save() resets it to the original approved amount.
-        # principal_remaining() is calculated dynamically as (total_loan_amount - total_principal_paid).
-        
-        # Debug logging
         print(f"DEBUG: apply_payment - Paid: {interest_deducted}(Int) + {principal_deducted}(Prin)")
         print(f"DEBUG: Principal Balance After This Payment: {current_principal_remaining - principal_deducted}, Interest Pending: {self.pending_interest}")
 
         self.save(update_fields=["pending_interest", "updated_at"])
 
-        # AUTO-CLOSE LOAN IF PAID FULLY
-        # We must check if (Current Balance - This Principal Payment) <= 0
         if (current_principal_remaining - principal_deducted) <= Decimal("0.00") and self.pending_interest <= Decimal("0.00"):
             print("DEBUG: Loan fully paid. Closing loan...")
             self.status = Loan.STATUS_CLOSED
@@ -346,6 +310,12 @@ class Loan(TimeStampedModel):
             "remaining_interest": quantize_money(self.pending_interest),
         }
 
+
+
+
+
+
+# PAYMENT & DOCUMENTS
 
 
 class LoanDocument(TimeStampedModel):
@@ -407,11 +377,6 @@ class LoanPayment(TimeStampedModel):
         ordering = ('-payment_date', '-created_at')
 
     def save(self, *args, **kwargs):
-        """
-        We allow views to compute and set interest_component/principal_component before save.
-        For backward compatibility, if both components are zero, compute allocation using loan.interest_pending().
-        """
-        # ensure quantization
         self.amount = quantize_money(self.amount)
         self.interest_component = quantize_money(self.interest_component)
         self.principal_component = quantize_money(self.principal_component)
@@ -419,10 +384,8 @@ class LoanPayment(TimeStampedModel):
         if not self.receipt_number:
             self.receipt_number = self._generate_receipt()
 
-        # If nothing set, fallback to computing allocation (safe fallback)
         if self.interest_component == Decimal('0.00') and self.principal_component == Decimal('0.00'):
-            # compute interest pending up to payment_date but DO NOT persist accrual here
-            interest_pending = self.loan.interest_pending(self.payment_date)
+            interest_pending = self.loan.pending_interest
             interest_component = min(self.amount, interest_pending)
             principal_component = quantize_money(self.amount - interest_component)
             self.interest_component = quantize_money(interest_component)
@@ -430,11 +393,17 @@ class LoanPayment(TimeStampedModel):
 
         super().save(*args, **kwargs)
 
-    def _generate_receipt(self) -> str:
+    def _generate_receipt(self):
         return f'PAY-{uuid.uuid4().hex[:10].upper()}'
 
     def __str__(self):
         return f'Payment {self.receipt_number} - {self.loan.loan_number}'
+
+
+
+
+
+# (CLOSURE + NOTIFICATIONS)
 
 
 class LoanAmountLog(TimeStampedModel):
@@ -466,7 +435,7 @@ class LoanClosureDocument(TimeStampedModel):
 
     def __str__(self):
         return f'{self.closure.loan.loan_number} closure doc'
-    
+
 
 class GoldRate(models.Model):
     carat = models.IntegerField()
@@ -477,7 +446,6 @@ class GoldRate(models.Model):
 
 
 class Notification(models.Model):
-    
     TYPE_PAYMENT = "payment"
     TYPE_NEW_LOAN = "new_loan"
     TYPE_OVERDUE = "overdue"
@@ -493,5 +461,7 @@ class Notification(models.Model):
     type = models.CharField(max_length=20, choices=TYPE_CHOICES)
     message = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
-
     is_read = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f'Notification for {self.customer.name}'

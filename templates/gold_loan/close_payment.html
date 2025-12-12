@@ -1,0 +1,58 @@
+{% extends "gold_loan/base.html" %}
+{% load static %}
+
+{% block content %}
+<div class="container mt-4">
+
+    <h2 class="mb-3 fw-bold">Close Loan – Payment Summary</h2>
+
+    <div class="card shadow-sm p-4" style="max-width: 520px;">
+
+        <!-- LOAN INFO -->
+        <p class="mb-1"><strong>Loan No:</strong> {{ loan.loan_number }}</p>
+        <p class="mb-3"><strong>Customer:</strong> {{ loan.customer.name }}</p>
+
+        <hr>
+
+        <!-- AMOUNTS -->
+        <p><strong>Principal Remaining:</strong> ₹{{ principal_remaining }}</p>
+        <p><strong>Interest Pending:</strong> ₹{{ interest_pending }}</p>
+
+        <h4 class="mt-3">
+            Total Closing Amount:
+            <span class="text-primary fw-bold">₹{{ closing_amount }}</span>
+        </h4>
+
+        <!-- FORM -->
+        <form method="post" class="mt-4">
+            {% csrf_token %}
+
+            <!-- PAYMENT AMOUNT -->
+            <label class="form-label fw-semibold">Payment Amount</label>
+            <input 
+                type="number" 
+                name="payment_amount" 
+                class="form-control form-control-lg"
+                required 
+                step="0.01"
+                value="{{ closing_amount }}"
+            >
+
+            <!-- PAYMENT METHOD -->
+            <label class="form-label fw-semibold mt-3">Payment Method</label>
+            <select name="medium" class="form-control form-control-lg">
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="bank">Bank Transfer</option>
+            </select>
+
+            <!-- SUBMIT -->
+            <button class="btn btn-primary mt-4 w-100 btn-lg">
+                Confirm & Close Loan
+            </button>
+        </form>
+
+    </div>
+
+</div>
+{% endblock %}

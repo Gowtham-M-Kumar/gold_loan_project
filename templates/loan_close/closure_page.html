@@ -1,0 +1,140 @@
+{% extends "gold_loan/base.html" %}
+{% load static %}
+
+{% block content %}
+
+<style>
+    .doc-row {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+
+    .doc-row input {
+        flex: 1;
+    }
+
+    .delete-btn {
+        background: #dc3545;
+        color: white;
+        border: none;
+        padding: 6px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+
+    .add-btn {
+        background: #0d6efd;
+        color: white;
+        border: none;
+        padding: 8px 14px;
+        border-radius: 6px;
+        cursor: pointer;
+        margin-top: 10px;
+    }
+</style>
+
+<div class="container mt-4">
+
+    <h2 class="mb-3">Loan Closure Documents</h2>
+
+    <div class="card shadow-sm p-4">
+
+        <p><strong>Loan No:</strong> {{ loan.loan_number }}</p>
+        <p><strong>Customer:</strong> {{ loan.customer.name }}</p>
+
+        <hr>
+
+        <!-- CLOSING AMOUNT SUMMARY -->
+        <h4>Closing Summary</h4>
+        <p><strong>Original Principal:</strong> ₹{{ principal }}</p>
+        <p><strong>Pending Interest:</strong> ₹{{ interest_pending }}</p>
+
+        <h4 class="mt-2">
+            Total Closing Amount:
+            <span class="text-primary fw-bold">₹{{ closing_amount }}</span>
+        </h4>
+
+        <hr>
+
+        <h4 class="mt-3">Upload Closure Documents</h4>
+
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+
+            <input type="hidden" id="total_rows" name="total_rows" value="1">
+
+            <div id="document_container">
+
+                <!-- FIRST ROW -->
+                <div class="doc-row" id="row_0">
+                    <input type="text" name="doc_name_0" class="form-control"
+                           placeholder="Document Name (Ex: Customer Photo)" required>
+
+                    <input type="file" name="doc_file_0" class="form-control" accept="image/*" required>
+
+                    <button type="button" class="delete-btn" onclick="deleteRow(0)">X</button>
+                </div>
+
+            </div>
+
+            <button type="button" class="add-btn" onclick="addRow()">+ Add Document</button>
+
+            <hr>
+
+            <!-- NOTES -->
+            <label class="form-label mt-3">Closure Notes</label>
+            <textarea name="notes" class="form-control" rows="3"
+                      placeholder="Enter remarks (optional)..."></textarea>
+
+            <hr>
+
+            <!-- ACTION BUTTONS -->
+            <div class="d-flex gap-3 mt-3">
+                <button type="submit" name="action" value="close" class="btn btn-danger">
+                        Confirm & Close Loan
+                    </button>
+
+                    <button type="submit" name="action" value="close_extend" class="btn btn-primary">
+                        Close & Extend Loan
+                    </button>
+
+            </div>
+
+        </form>
+
+    </div>
+</div>
+
+<script>
+let rowCount = 1;
+
+function addRow() {
+    const container = document.getElementById("document_container");
+
+    const row = document.createElement("div");
+    row.className = "doc-row";
+    row.id = `row_${rowCount}`;
+
+    row.innerHTML = `
+        <input type="text" name="doc_name_${rowCount}" class="form-control"
+               placeholder="Document Name" required>
+
+        <input type="file" name="doc_file_${rowCount}" class="form-control" accept="image/*" required>
+
+        <button type="button" class="delete-btn" onclick="deleteRow(${rowCount})">X</button>
+    `;
+
+    container.appendChild(row);
+
+    rowCount++;
+    document.getElementById("total_rows").value = rowCount;
+}
+
+function deleteRow(id) {
+    const row = document.getElementById(`row_${id}`);
+    if (row) row.remove();
+}
+</script>
+
+{% endblock %}

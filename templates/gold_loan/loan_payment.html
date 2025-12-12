@@ -144,7 +144,6 @@
     <div class="tabs">
       <div class="tab active" data-tab="summaryTab">Summary</div>
       <div class="tab" data-tab="interestSimTab">Interest Simulation</div>
-      <div class="tab" data-tab="emiSimTab">EMI Simulation</div>
       <div class="tab" data-tab="forecastTab">Forecast Interest</div>
       <div class="tab" data-tab="paymentTab">Payment</div>
     </div>
@@ -239,26 +238,7 @@
       </div>
     </div>
 
-    <!-- ================= EMI SIMULATION ================= -->
-    <div id="emiSimTab" class="tab-panel" style="display:none;">
-      <div class="panel">
-        <h4>EMI Simulation</h4>
-
-        <div class="input-row">
-          <div class="col"><label>Principal (₹)</label><input type="number" id="emi_principal" value="{{ remaining_principal }}"></div>
-          <div class="col"><label>Annual Interest Rate (%)</label><input type="number" id="emi_rate" value="{{ interest_rate }}"></div>
-          <div class="col sm"><label>Months</label><input type="number" id="emi_months" value="12"></div>
-        </div>
-
-        <div>
-          <div class="small-muted">Monthly EMI</div>
-          <div class="result-box" id="emi_result">₹ 0.00</div>
-
-          <div class="small-muted">Total payable</div>
-          <div class="result-box" id="emi_total">₹ 0.00</div>
-        </div>
-      </div>
-    </div>
+    
 
     <!-- ================= FORECAST INTEREST ================= -->
     <div id="forecastTab" class="tab-panel" style="display:none;">

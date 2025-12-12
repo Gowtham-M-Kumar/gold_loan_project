@@ -1,0 +1,48 @@
+{% extends "gold_loan/base.html" %}
+{% load static %}
+
+{% block content %}
+<div class="container mt-4">
+
+    <h2 class="mb-3 fw-bold">Close & Extend – Payment Summary</h2>
+
+    <div class="card shadow-sm p-4" style="max-width: 520px;">
+
+        <p><strong>Loan No:</strong> {{ loan.loan_number }}</p>
+        <p><strong>Customer:</strong> {{ loan.customer.name }}</p>
+
+        <hr>
+
+        <p><strong>Principal Remaining:</strong> ₹{{ principal_remaining }}</p>
+        <p><strong>Interest Pending:</strong> ₹{{ interest_pending }}</p>
+
+        <h4>Total Closing Amount: <span class="text-primary">₹{{ closing_amount }}</span></h4>
+
+        <form method="post" class="mt-4">
+            {% csrf_token %}
+
+            <label class="form-label">Payment Amount</label>
+            <input 
+                type="number" 
+                name="payment_amount"
+                class="form-control"
+                required
+                step="0.01"
+                value="{{ closing_amount }}"
+            >
+
+            <label class="form-label mt-3">Payment Method</label>
+            <select name="medium" class="form-control">
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="bank">Bank Transfer</option>
+            </select>
+
+            <button class="btn btn-primary mt-4 w-100">
+                Pay & Create New Loan
+            </button>
+        </form>
+
+    </div>
+</div>
+{% endblock %}

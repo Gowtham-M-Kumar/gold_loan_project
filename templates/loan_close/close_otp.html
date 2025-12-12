@@ -1,0 +1,14 @@
+{% extends "gold_loan/base.html" %}
+{% block content %}
+
+<h2>Loan Closure OTP Verification</h2>
+
+<p>OTP sent to: <b>{{ loan.customer.mobile_number }}</b></p>
+
+<form method="post">
+    {% csrf_token %}
+    <input type="text" name="otp" placeholder="Enter OTP" class="form-control" required>
+    <button class="btn-primary mt-3">Verify OTP</button>
+</form>
+
+{% endblock %}

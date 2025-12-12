@@ -1,0 +1,19 @@
+{% extends "gold_loan/base.html" %}
+{% load static %}
+
+{% block content %}
+<div class="card p-4" style="max-width:420px;margin:auto;margin-top:40px;">
+    <h3 class="mb-3">Verify OTP</h3>
+
+    <p>OTP sent to: <b>{{ phone }}</b></p>
+
+    <form method="post" action="{% url 'gold_loan:loan_close_verify' loan.id %}">
+        {% csrf_token %}
+
+        <input type="text" name="otp" class="form-control mb-3"
+               placeholder="Enter 6-digit OTP" maxlength="6" required>
+
+        <button class="btn btn-primary w-100">Verify & Continue</button>
+    </form>
+</div>
+{% endblock %}

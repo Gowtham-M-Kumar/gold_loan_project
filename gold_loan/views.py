@@ -32,6 +32,9 @@ from .models import (
     LoanPayment,
     Notification,
     quantize_money,
+    OTPRequest,
+    LoanClosure,
+    LoanClosureDocument,
 )
 
 SESSION_LOAN_CUSTOMER = "loan_wizard_customer_id"
@@ -61,24 +64,24 @@ def _safe_invoke(obj, method_name, *args, **kwargs):
     except Exception:
         return None
 
-
 @login_required
 def dashboard(request):
     _require_access(request)
     
     generate_overdue_notifications()
 
-    # ONLY show Active & Draft loans (no closed loans)
-    loans = Loan.objects.filter(status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT])
+    # Fetch Active & Draft Loans
+    all_loans = Loan.objects.filter(status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT])
 
-    total_loans = Loan.objects.exclude(status=Loan.STATUS_CLOSED).count()
-    active_loans = Loan.objects.filter(status=Loan.STATUS_ACTIVE).count()
+    # FILTER OUT loans whose remaining due is 0
+    loans = [loan for loan in all_loans if loan.remaining_due > 0]
+
+    total_loans = len(loans)
+    active_loans = len([l for l in loans if l.status == Loan.STATUS_ACTIVE])
 
     pending_amount_total = sum([loan.remaining_due for loan in loans])
 
-    total_amount = Loan.objects.filter(
-        status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT]
-    ).aggregate(total=Sum("total_loan_amount"))["total"] or 0
+    total_amount = sum([loan.total_loan_amount for loan in loans])
 
     customers_count = Customer.objects.count()
 
@@ -89,7 +92,7 @@ def dashboard(request):
     )
 
     context = {
-        "loans": loans,  # <-- now only ACTIVE + DRAFT loans
+        "loans": loans,  # filtered list
         "total_loans": total_loans,
         "total_amount": total_amount,
         "customers_count": customers_count,
@@ -99,7 +102,6 @@ def dashboard(request):
     }
 
     return render(request, "gold_loan/dashboard.html", context)
-
 
 
 
@@ -637,56 +639,56 @@ def loan_edit(request, loan_id):
     )
 
 
-@login_required
-def loan_close(request, loan_id):
-    _require_access(request)
+# @login_required
+# def loan_close(request, loan_id):
+#     _require_access(request)
 
-    loan = get_object_or_404(Loan, id=loan_id)
-    if request.method == 'POST':
-        if hasattr(loan, 'accrue_interest_up_to'):
-            try:
-                loan.accrue_interest_up_to(timezone.localdate())
-            except Exception:
-                pass
+#     loan = get_object_or_404(Loan, id=loan_id)
+#     if request.method == 'POST':
+#         if hasattr(loan, 'accrue_interest_up_to'):
+#             try:
+#                 loan.accrue_interest_up_to(timezone.localdate())
+#             except Exception:
+#                 pass
 
-        pending_interest = None
-        if hasattr(loan, 'pending_interest'):
-            pending_interest = loan.pending_interest
-        elif hasattr(loan, 'interest_pending'):
-            try:
-                pending_interest = loan.interest_pending(timezone.localdate())
-            except TypeError:
-                try:
-                    pending_interest = loan.interest_pending()
-                except Exception:
-                    pending_interest = None
-            except Exception:
-                pending_interest = None
+#         pending_interest = None
+#         if hasattr(loan, 'pending_interest'):
+#             pending_interest = loan.pending_interest
+#         elif hasattr(loan, 'interest_pending'):
+#             try:
+#                 pending_interest = loan.interest_pending(timezone.localdate())
+#             except TypeError:
+#                 try:
+#                     pending_interest = loan.interest_pending()
+#                 except Exception:
+#                     pending_interest = None
+#             except Exception:
+#                 pending_interest = None
 
-        if pending_interest is None:
-            pending_interest = Decimal('0.00')
+#         if pending_interest is None:
+#             pending_interest = Decimal('0.00')
 
-        try:
-            total_due = (loan.total_loan_amount + pending_interest).quantize(Decimal('0.01'))
-        except Exception:
-            try:
-                total_due = (Decimal(loan.total_loan_amount) + Decimal(pending_interest)).quantize(Decimal('0.01'))
-            except Exception:
-                total_due = Decimal('1.00')
+#         try:
+#             total_due = (loan.total_loan_amount + pending_interest).quantize(Decimal('0.01'))
+#         except Exception:
+#             try:
+#                 total_due = (Decimal(loan.total_loan_amount) + Decimal(pending_interest)).quantize(Decimal('0.01'))
+#             except Exception:
+#                 total_due = Decimal('1.00')
 
-        if total_due <= Decimal('0.00'):
-            loan.status = Loan.STATUS_CLOSED
-            loan.save(update_fields=['status', 'updated_at'])
-            return redirect('gold_loan:loan_detail', loan_id=loan.id)
-        else:
-            return redirect('gold_loan:loan_payment', loan_id=loan.id)
+#         if total_due <= Decimal('0.00'):
+#             loan.status = Loan.STATUS_CLOSED
+#             loan.save(update_fields=['status', 'updated_at'])
+#             return redirect('gold_loan:loan_detail', loan_id=loan.id)
+#         else:
+#             return redirect('gold_loan:loan_payment', loan_id=loan.id)
 
-    context = {
-        'loan': loan,
-        'principal_remaining': loan.principal_remaining() if hasattr(loan, 'principal_remaining') else None,
-        'pending_interest': getattr(loan, 'pending_interest', None),
-    }
-    return render(request, 'gold_loan/loan_close.html', context)
+#     context = {
+#         'loan': loan,
+#         'principal_remaining': loan.principal_remaining() if hasattr(loan, 'principal_remaining') else None,
+#         'pending_interest': getattr(loan, 'pending_interest', None),
+#     }
+#     return render(request, 'gold_loan/loan_close.html', context)
 
 
 @login_required
@@ -1077,3 +1079,256 @@ def loan_extend(request, loan_id):
     return redirect("gold_loan:loan_detail", loan_id=loan.id)
 
 
+@login_required
+def loan_close_start(request, loan_id):
+    _require_access(request)
+
+    loan = get_object_or_404(Loan, id=loan_id)
+
+    # We still create OTPRequest for record (optional)
+    import random
+    otp = f"{random.randint(100000, 999999)}"
+    otp_req = OTPRequest.objects.create(
+        user=request.user,
+        code=otp,
+        purpose=OTPRequest.PURPOSE_LOAN_CLOSE,
+        target_phone=loan.customer.mobile_number,
+        expires_at=timezone.now() + timezone.timedelta(minutes=5),
+        metadata={"loan_id": loan.id},
+    )
+
+    print("DEBUG OTP:", otp)  # Console OTP
+
+    request.session["close_otp_id"] = otp_req.id
+
+    return redirect("gold_loan:loan_close_otp", loan_id=loan_id)
+
+
+
+
+@login_required
+def loan_close_verify(request, loan_id):
+    _require_access(request)
+
+    otp_id = request.session.get("close_otp_id")
+    otp = get_object_or_404(OTPRequest, id=otp_id)
+
+    entered = request.POST.get("otp")
+
+    if otp.verify(entered):
+        return redirect("gold_loan:loan_close_page", loan_id=loan_id)
+
+    messages.error(request, "Invalid OTP")
+    return redirect("gold_loan:loan_close_start", loan_id=loan_id)
+
+
+
+@login_required
+def loan_close_page(request, loan_id):
+    _require_access(request)
+    loan = get_object_or_404(Loan, id=loan_id)
+
+    closure, created = LoanClosure.objects.get_or_create(
+        loan=loan,
+        defaults={
+            "closed_by": request.user,
+            "otp_request_id": request.session.get("close_otp_id"),
+            "confirmed": False,
+        }
+    )
+
+    if request.method == "POST":
+        rows = int(request.POST.get("total_rows", 0))
+        action = request.POST.get("action")   # <---- IMPORTANT FIX
+
+        closure.closure_notes = request.POST.get("notes", "")
+        closure.confirmed = True
+        closure.save()
+
+        # SAVE DOC ROWS
+        for i in range(rows):
+            name = request.POST.get(f"doc_name_{i}")
+            file = request.FILES.get(f"doc_file_{i}")
+            if name and file:
+                LoanClosureDocument.objects.create(
+                    closure=closure,
+                    document_type=name,
+                    file=file
+                )
+
+        # NORMAL CLOSE → PAYMENT PAGE
+        if action == "close":
+            return redirect("gold_loan:loan_close_payment", loan_id=loan.id)
+
+        # CLOSE & EXTEND → EXTENSION PAYMENT PAGE
+        if action == "close_extend":
+            return redirect("gold_loan:loan_extend_payment", loan_id=loan.id)
+
+        return redirect("gold_loan:loan_detail", loan_id=loan.id)
+
+    return render(request, "loan_close/closure_page.html", {
+        "loan": loan,
+        "closure": closure,
+        "created": created,
+    })
+
+
+
+
+@login_required
+def loan_close_otp(request, loan_id):
+    _require_access(request)
+
+    loan = get_object_or_404(Loan, id=loan_id)
+
+    # If POST -> always pass (because frontend handled OTP)
+    if request.method == "POST":
+        return redirect("gold_loan:loan_close_page", loan_id=loan.id)
+
+    return render(request, "gold_loan/loan_close_otp.html", {"loan": loan})
+
+
+
+@login_required
+def loan_close_payment(request, loan_id):
+    _require_access(request)
+
+    loan = get_object_or_404(Loan, id=loan_id)
+
+    action = request.GET.get("action", "close")   # <<< NEW
+
+    # Correct closing amount calculation
+    principal_remaining = loan.principal_remaining()
+    interest_pending = loan.pending_interest
+    closing_amount = principal_remaining + interest_pending
+
+    if request.method == "POST":
+        amount = Decimal(request.POST.get("payment_amount") or "0")
+        medium = request.POST.get("medium", LoanPayment.MEDIUM_CASH)
+
+        if amount <= 0:
+            messages.error(request, "Enter valid amount")
+            return redirect("gold_loan:loan_close_payment", loan_id=loan.id)
+
+        with transaction.atomic():
+
+            breakdown = loan.apply_payment(amount)
+
+            LoanPayment.objects.create(
+                loan=loan,
+                amount=amount,
+                payment_date=timezone.localdate(),
+                medium=medium,
+                interest_component=breakdown["interest_deducted"],
+                principal_component=breakdown["principal_deducted"],
+            )
+
+            loan.refresh_from_db()
+
+            # Fully paid
+            if loan.is_fully_closed():
+                loan.close_loan()
+
+                # EXTEND WORKFLOW
+                if action == "close_extend":
+                    new_loan = Loan.objects.create(
+                        customer=loan.customer,
+                        created_by=request.user,
+                        lot_no="TEMP",
+                        approved_net_grams=0,
+                        price_per_gram=0,
+                        interest_rate=0,
+                        total_loan_amount=0,
+                        previous_loan=loan,
+                        status=Loan.STATUS_DRAFT,
+                    )
+
+                    request.session["loan_wizard_customer_id"] = loan.customer.id
+                    request.session["loan_wizard_loan_id"] = new_loan.id
+                    request.session["loan_wizard_phone"] = loan.customer.mobile_number
+
+                    messages.success(request, "Loan closed & ready for extension.")
+                    return redirect("gold_loan:add_loan_step1", customer_id=loan.customer.id)
+
+                # SIMPLE CLOSE
+                messages.success(request, "Loan fully closed successfully.")
+                return redirect("gold_loan:closed_loans")
+
+        return redirect("gold_loan:loan_detail", loan_id=loan.id)
+
+    return render(request, "gold_loan/close_payment.html", {
+        "loan": loan,
+        "principal_remaining": principal_remaining,
+        "interest_pending": interest_pending,
+        "closing_amount": closing_amount,
+    })
+
+
+
+
+@login_required
+def loan_extend_payment(request, loan_id):
+    _require_access(request)
+
+    loan = get_object_or_404(Loan, id=loan_id)
+
+    principal = loan.total_loan_amount
+    interest_pending = loan.pending_interest
+    closing_amount = principal + interest_pending
+
+    if request.method == "POST":
+        amount = Decimal(request.POST.get("payment_amount") or "0")
+        medium = request.POST.get("medium", LoanPayment.MEDIUM_CASH)
+
+        if amount <= 0:
+            messages.error(request, "Enter valid payment amount")
+            return redirect("gold_loan:loan_extend_payment", loan_id=loan.id)
+
+        with transaction.atomic():
+            breakdown = loan.apply_payment(amount)
+
+            LoanPayment.objects.create(
+                loan=loan,
+                amount=amount,
+                payment_date=timezone.localdate(),
+                medium=medium,
+                interest_component=breakdown["interest_deducted"],
+                principal_component=breakdown["principal_deducted"],
+            )
+
+            loan.refresh_from_db()
+
+            # Fully paid → close the old loan and extend
+            if loan.is_fully_closed():
+                loan.close_loan()
+
+                # Create new loan draft
+                new_loan = Loan.objects.create(
+                    customer=loan.customer,
+                    created_by=request.user,
+                    lot_no="TEMP",
+                    status=Loan.STATUS_DRAFT,
+                    previous_loan=loan,
+                    approved_net_grams=0,
+                    price_per_gram=0,
+                    interest_rate=0,
+                    total_loan_amount=0,
+                )
+
+                # Store in session
+                request.session["loan_wizard_customer_id"] = loan.customer.id
+                request.session["loan_wizard_loan_id"] = new_loan.id
+                request.session["loan_wizard_phone"] = loan.customer.mobile_number
+
+                messages.success(request, "Loan closed & extended. Continue entering new loan details.")
+                return redirect("gold_loan:add_loan_step1", customer_id=loan.customer.id)
+
+        messages.warning(request, "Payment recorded but some amount is still pending.")
+        return redirect("gold_loan:loan_detail", loan_id=loan.id)
+
+    return render(request, "gold_loan/extend_payment.html", {
+        "loan": loan,
+        "principal_remaining": principal,
+        "interest_pending": interest_pending,
+        "closing_amount": closing_amount,
+    })

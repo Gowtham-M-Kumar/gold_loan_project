@@ -1,0 +1,84 @@
+{% extends 'gold_loan/base.html' %}
+{% load static %}
+
+{% block head %}
+<style>
+.otp-box {
+    width: 300px;
+    padding: 20px;
+    margin: auto;
+    margin-top: 40px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+.otp-input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    font-size: 18px;
+}
+.btn-primary {
+    margin-top: 10px;
+    width: 100%;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+
+<div class="otp-box">
+    <h2>Verify OTP</h2>
+    <p>OTP sent to {{ loan.customer.mobile_number }}</p>
+
+    <form method="post" action="">
+
+        {% csrf_token %}
+
+        <label>Enter OTP</label>
+        <input id="otp_input" name="otp" type="text" maxlength="4" class="otp-input" placeholder="____">
+
+        <p id="otp_message" style="margin-top:10px; font-weight:600;"></p>
+
+        <button type="button" id="sendOtpBtn" class="btn btn-primary">Send OTP</button>
+        <button type="submit" id="verifyOtpBtn" class="btn btn-primary" disabled>Verify</button>
+    </form>
+</div>
+
+<script>
+let generatedOtp = null;
+
+// SEND OTP BUTTON
+document.getElementById("sendOtpBtn").addEventListener("click", function () {
+    // Auto-generate OTP
+    generatedOtp = Math.floor(1000 + Math.random() * 9000);
+
+    // Auto-fill the OTP input
+    document.getElementById("otp_input").value = generatedOtp;
+
+    const msg = document.getElementById("otp_message");
+    msg.innerHTML = "OTP generated automatically for testing.";
+    msg.style.color = "green";
+
+    document.getElementById("verifyOtpBtn").disabled = false;
+});
+
+// VERIFY OTP BUTTON
+document.getElementById("verifyOtpBtn").addEventListener("click", function (e) {
+    const userOtp = document.getElementById("otp_input").value;
+
+    if (userOtp == generatedOtp) {
+        document.getElementById("otp_message").innerHTML = "OTP Verified!";
+        document.getElementById("otp_message").style.color = "green";
+        return true; // allow form submit
+    }
+
+    // Block submit if wrong
+    e.preventDefault();
+    document.getElementById("otp_message").innerHTML = "Invalid OTP!";
+    document.getElementById("otp_message").style.color = "red";
+});
+</script>
+
+{% endblock %}

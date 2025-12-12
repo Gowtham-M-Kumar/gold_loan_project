@@ -47,22 +47,15 @@
         Edit
     </a>
 
-    <!-- Close Loan -->
-    <form method="post" action="{% url 'gold_loan:loan_close' loan.id %}">
-        {% csrf_token %}
-        <button type="submit" class="action-btn btn-close">
-            Close Loan
-        </button>
-    </form>
+        <!-- Close Loan -->
+    <a href="{% url 'gold_loan:loan_close_start' loan.id %}" 
+    class="action-btn btn-close">
+        Close Loan
+    </a>
 
-    <!-- Extend Loan -->
-    <form method="post" action="{% url 'gold_loan:loan_extend' loan.id %}" id="extendForm{{ loan.id }}">
-        {% csrf_token %}
-        <button type="button" class="action-btn btn-extend"
-                onclick="confirmExtendLoan({{ loan.id }})">
-            Extend Loan
-        </button>
-    </form>
+
+
+
 
 </div>
 
@@ -224,6 +217,10 @@
 
 
 <script>
+
+function openCloseOTP(id) {
+    window.location.href = `/loan/${id}/close/start/`;
+}
 
 
 
