@@ -9,13 +9,11 @@ from django.db.models.functions import Lower, Trim
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import JsonResponse
 from django.urls import reverse
-from django.db.models import Sum, F, DecimalField, ExpressionWrapper
-from gold_loan.models import Notification
-
-from datetime import timedelta
-from django.utils import timezone
-from gold_loan.models import Notification, Loan, LoanPayment
-
+from django.db.models import Sum
+from .forms import LoanGoldItemForm, LoanForm,LoanDocument, OTPPhoneForm
+from django.shortcuts import render
+from django.http import JsonResponse
+from .models import GoldRate,LoanAmountLog
 
 
 from .forms import (
@@ -24,9 +22,6 @@ from .forms import (
     GoldItemFormSet,
     DocumentFormSet,
     OTPPhoneForm,
-    OTPVerificationForm,
-    PaymentForm,
-    ClosureDocumentFormSet,
 )
 from .models import (
     AppAccess,
@@ -34,14 +29,10 @@ from .models import (
     Loan,
     LoanGoldItem,
     LoanGoldItemImage,
-    LoanDocument,
     LoanPayment,
-    LoanClosure,
-    LoanClosureDocument,
-    OTPRequest,
+    Notification,
+    quantize_money,
 )
-from .services.otp import OTPService
-from .models import quantize_money  # Use from models.py
 
 SESSION_LOAN_CUSTOMER = "loan_wizard_customer_id"
 SESSION_LOAN_ID = "loan_wizard_loan_id"
@@ -77,45 +68,38 @@ def dashboard(request):
     
     generate_overdue_notifications()
 
+    # ONLY show Active & Draft loans (no closed loans)
+    loans = Loan.objects.filter(status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT])
 
-    loans = Loan.objects.all()
+    total_loans = Loan.objects.exclude(status=Loan.STATUS_CLOSED).count()
+    active_loans = Loan.objects.filter(status=Loan.STATUS_ACTIVE).count()
 
-# compute pending using model logic
     pending_amount_total = sum([loan.remaining_due for loan in loans])
 
+    total_amount = Loan.objects.filter(
+        status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT]
+    ).aggregate(total=Sum("total_loan_amount"))["total"] or 0
 
-    # Basic stats
-    total_loans = loans.count()
-    active_loans = loans.filter(status=Loan.STATUS_ACTIVE).count()
-    total_amount = loans.aggregate(total=Sum("total_loan_amount"))["total"] or 0
-    
-    
-
-    # Customer count
     customers_count = Customer.objects.count()
 
-    # Today's collections
     today = timezone.localdate()
     today_collections = (
         LoanPayment.objects.filter(payment_date=today)
-        .aggregate(total=Sum("amount"))["total"]
-        or 0
+        .aggregate(total=Sum("amount"))["total"] or 0
     )
 
-    # Avg tenure currently not supported (field removed)
-    avg_tenure = None
-
     context = {
-        "loans": loans,
+        "loans": loans,  # <-- now only ACTIVE + DRAFT loans
         "total_loans": total_loans,
         "total_amount": total_amount,
         "customers_count": customers_count,
         "today_collections": today_collections,
         "pending_amount_total": pending_amount_total,
-        "avg_tenure": avg_tenure,
+        "active_loans": active_loans,
     }
 
     return render(request, "gold_loan/dashboard.html", context)
+
 
 
 
@@ -138,20 +122,21 @@ def search_customers(request):
             "id": c.id,
             "name": c.name,
             "mobile_number": c.mobile_number,
-            # reverse the named URL so client receives the exact correct path
             "url": reverse('gold_loan:customer_loans', args=[c.id])
         })
 
     return JsonResponse({"results": results})
 
-
-
+###############################################
+# NEW CUSTOMER – LOAN ENTRY (FINAL FIXED CODE)
+###############################################
 @login_required
 def loan_entry_step1(request):
     _require_access(request)
 
     if request.method == "GET":
         customer_param = request.GET.get("customer_id")
+
         if customer_param:
             try:
                 cid = int(customer_param)
@@ -159,189 +144,274 @@ def loan_entry_step1(request):
                 request.session[SESSION_LOAN_CUSTOMER] = cid
                 request.session.modified = True
                 return redirect("gold_loan:loan_entry_step2")
-            except (ValueError, Customer.DoesNotExist):
+            except Exception:
                 pass
 
+        # clear session for fresh loan
         request.session.pop(SESSION_LOAN_ID, None)
         request.session.pop(SESSION_LOAN_CUSTOMER, None)
         request.session.pop(SESSION_LOAN_OTP, None)
         request.session.pop(SESSION_LOAN_PHONE, None)
 
     form = CustomerForm(request.POST or None, request.FILES or None, prefix="customer")
+
     if request.method == "POST" and form.is_valid():
         customer = form.save()
+
         request.session[SESSION_LOAN_CUSTOMER] = customer.id
+        request.session[SESSION_LOAN_PHONE] = customer.mobile_number
         request.session.modified = True
+
         return redirect("gold_loan:loan_entry_step2")
 
-    return render(request, "gold_loan/loan_entry_step1.html", {"customer_form": form})
+    return render(request, "new_customer/loan_entry_step1.html", {
+        "customer_form": form
+    })
 
 
+####################################################
+# STEP 2 — PRODUCT ENTRY
+####################################################
 @login_required
-def loan_entry_step2(request, loan_id=None):
+def loan_entry_step2(request):
     _require_access(request)
 
     customer_id = request.session.get(SESSION_LOAN_CUSTOMER)
     if not customer_id:
-        messages.info(request, "Please add/select a customer first.")
+        messages.error(request, "Please complete customer details first.")
         return redirect("gold_loan:loan_entry_step1")
+
     customer = get_object_or_404(Customer, pk=customer_id)
 
-    loan = get_object_or_404(Loan, id=loan_id) if loan_id else None
+    loan_id = request.session.get(SESSION_LOAN_ID)
+    if loan_id:
+        loan = get_object_or_404(Loan, pk=loan_id)
+    else:
+        loan = Loan.objects.create(
+            customer=customer,
+            created_by=request.user,
+            lot_no="TEMP",
+            approved_net_grams=0,
+            price_per_gram=0,
+            interest_rate=0,
+            total_loan_amount=0,
+        )
+        request.session[SESSION_LOAN_ID] = loan.id
+
+    total_grams = loan.gold_items.aggregate(total=models.Sum("grams"))["total"] or 0
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        gold_item_form = LoanGoldItemForm(request.POST, request.FILES)
+
+        # ADD MORE ITEMS
+        if action in ["add_more", "save"]:
+            if gold_item_form.is_valid():
+                item = gold_item_form.save(commit=False)
+                item.loan = loan
+                item.save()
+
+                # Save images
+                for key in ["image_1", "image_2", "image_3", "image_4"]:
+                    if gold_item_form.cleaned_data.get(key):
+                        LoanGoldItemImage.objects.create(
+                            gold_item=item,
+                            image=gold_item_form.cleaned_data[key]
+                        )
+
+                # messages.success(request, "Item added successfully.")
+                return redirect("gold_loan:loan_entry_step2")
+
+            messages.error(request, "Please correct product details.")
+
+        # PROCEED
+        if action == "proceed_next":
+            if loan.gold_items.count() == 0:
+                messages.error(request, "Add at least one gold item before continuing.")
+                return redirect("gold_loan:loan_entry_step2")
+
+            return redirect("gold_loan:loan_entry_sub_step2")
+
+    else:
+        gold_item_form = LoanGoldItemForm()
+
+    return render(request, "new_customer/loan_entry_step2.html", {
+        "loan": loan,
+        "gold_item_form": gold_item_form,
+        "total_grams": total_grams,
+    })
+
+
+####################################################
+# STEP 2B — LOAN DETAILS + AMOUNT LOG
+####################################################
+@login_required
+def loan_entry_sub_step2(request):
+    _require_access(request)
+
+    loan_id = request.session.get(SESSION_LOAN_ID)
+    if not loan_id:
+        messages.error(request, "Start loan entry first.")
+        return redirect("gold_loan:loan_entry_step1")
+
+    loan = get_object_or_404(Loan, pk=loan_id)
+
+    total_grams = loan.gold_items.aggregate(total=models.Sum("grams"))["total"] or 0
+    if total_grams == 0:
+        messages.error(request, "Please add at least one product first.")
+        return redirect("gold_loan:loan_entry_step2")
 
     if request.method == "POST":
         loan_form = LoanForm(request.POST, instance=loan)
-        gold_formset = GoldItemFormSet(request.POST, request.FILES, prefix='items')
 
-        if loan_form.is_valid() and gold_formset.is_valid():
-            with transaction.atomic():
-                loan = loan_form.save(commit=False)
-                loan.customer = customer
+        if loan_form.is_valid():
+            loan = loan_form.save()
 
-                if not loan.id:
-                    loan.pending_interest = Decimal("0.00")
-                    loan.total_interest_accrued = Decimal("0.00")
-                    loan.last_interest_calculated_date = timezone.localdate()
+            # HANDLE AMOUNT LOG ROWS
+            logs_to_create = []
+            idx = 0
 
-                loan.created_by = getattr(loan, "created_by", request.user)
-                loan.save()
+            while True:
+                date_key = f"amount_log_date_{idx}"
+                amount_key = f"amount_log_amount_{idx}"
 
-                loan.gold_items.all().delete()
-                total_grams = Decimal("0.00")
+                if date_key not in request.POST:
+                    break
 
-                for form in gold_formset:
-                    if form.cleaned_data and not form.cleaned_data.get("DELETE"):
-                        item = form.save(commit=False)
-                        item.loan = loan
-                        item.save()
+                amount_value = request.POST.get(amount_key)
+                if not amount_value:
+                    idx += 1
+                    continue
 
-                        for img_field in ("image_1", "image_2", "image_3", "image_4"):
-                            img = form.cleaned_data.get(img_field)
-                            if img:
-                                LoanGoldItemImage.objects.create(gold_item=item, image=img)
+                try:
+                    amount_decimal = Decimal(amount_value)
+                except:
+                    messages.error(request, "Invalid amount in log.")
+                    return redirect("gold_loan:loan_entry_sub_step2")
 
-                        total_grams += item.grams or Decimal("0.00")
+                logs_to_create.append(
+                    LoanAmountLog(
+                        loan=loan,
+                        log_date=request.POST.get(date_key) or timezone.localdate(),
+                        amount=amount_decimal,
+                        medium=request.POST.get(f"amount_log_medium_{idx}") or LoanPayment.MEDIUM_CASH,
+                        notes=request.POST.get(f"amount_log_notes_{idx}") or "",
+                    )
+                )
 
-                loan.total_actual_grams = total_grams
-                loan.save()
+                idx += 1
 
-                request.session[SESSION_LOAN_ID] = loan.id
-                request.session.modified = True
-                return redirect("gold_loan:loan_entry_step3")
+            if logs_to_create:
+                LoanAmountLog.objects.bulk_create(logs_to_create)
+
+            # messages.success(request, "Loan details saved.")
+            return redirect("gold_loan:loan_entry_step3")
+
+        messages.error(request, "Please fix errors below.")
 
     else:
         loan_form = LoanForm(instance=loan)
 
-    initial_items = []
-
-    gold_formset = GoldItemFormSet(initial=initial_items, prefix='items')
-
-    daily_preview = expected_interest = None
-
-    if loan:
-        try:
-            daily_preview = loan.daily_interest_amount()
-        except:
-            daily_preview = None
-
-        try:
-            expected_interest = (
-                (daily_preview * Decimal(loan.interest_period_days)).quantize(Decimal("0.01"))
-                if daily_preview else Decimal("0.00")
-            )
-        except:
-            expected_interest = Decimal("0.00")
-
-    context = {
-        "loan_form": loan_form,
-        "gold_formset": gold_formset,
+    return render(request, "new_customer/loan_entry_sub_step_2.html", {
         "loan": loan,
-        "daily_interest_preview": daily_preview,
-        "expected_interest_period": expected_interest,
-    }
-    return render(request, "gold_loan/loan_entry_step2.html", context)
+        "loan_form": loan_form,
+        "total_grams": total_grams,
+    })
 
 
+####################################################
+# STEP 3 — DOCUMENT UPLOAD
+####################################################
 @login_required
 def loan_entry_step3(request):
     _require_access(request)
+
     loan_id = request.session.get(SESSION_LOAN_ID)
     if not loan_id:
-        messages.info(request, "Complete loan & product details first.")
+        messages.info(request, "Complete loan details first.")
         return redirect("gold_loan:loan_entry_step2")
 
     loan = get_object_or_404(Loan, pk=loan_id)
-    document_formset = DocumentFormSet(request.POST or None, request.FILES or None, prefix="documents")
+
+    formset = DocumentFormSet(request.POST or None, request.FILES or None, prefix="documents")
 
     if request.method == "POST":
-        if document_formset.is_valid():
-            for form in document_formset:
+        if formset.is_valid():
+
+            for form in formset:
                 if form.cleaned_data and not form.cleaned_data.get("DELETE"):
                     doc = form.save(commit=False)
                     doc.loan = loan
                     doc.save()
+
+            # messages.success(request, "Documents added.")
             return redirect("gold_loan:loan_entry_step4")
-        else:
-            messages.error(request, "Please check document upload fields.")
 
-    return render(request, "gold_loan/loan_entry_step3.html", {"document_formset": document_formset, "loan": loan})
+        messages.error(request, "Fix errors in document form.")
 
+    return render(request, "new_customer/loan_entry_step3.html", {
+        "document_formset": formset,
+        "loan": loan,
+    })
+
+
+####################################################
+# STEP 4 — OTP VERIFICATION
+####################################################
 @login_required
 def loan_entry_step4(request):
     _require_access(request)
 
-    # Get loan ID from session
     loan_id = request.session.get(SESSION_LOAN_ID)
     if not loan_id:
-        messages.info(request, "Start a new loan entry first.")
+        messages.error(request, "Start loan entry first.")
         return redirect("gold_loan:loan_entry_step1")
 
     loan = get_object_or_404(Loan, pk=loan_id)
 
-    # -------------------------------
-    # POST — OTP Verified → Finalize
-    # -------------------------------
     if request.method == "POST":
 
-        # (OTP is already verified by JavaScript)
-        # Finalize loan & cleanup session
-
-        if SESSION_LOAN_ID in request.session:
-            del request.session[SESSION_LOAN_ID]
-
-        if SESSION_LOAN_PHONE in request.session:
-            del request.session[SESSION_LOAN_PHONE]
-
-        messages.success(request, "Loan created successfully.")
-        
-       
+        # CLEAN SESSION
+        request.session.pop(SESSION_LOAN_ID, None)
+        request.session.pop(SESSION_LOAN_PHONE, None)
 
         Notification.objects.create(
-        customer=loan.customer,
-        loan=loan,
-        type=Notification.TYPE_NEW_LOAN,
-        message=f"New loan added for {loan.customer.name}. Loan No: {loan.loan_number}"
-    )
+            customer=loan.customer,
+            loan=loan,
+            type=Notification.TYPE_NEW_LOAN,
+            message=f"New loan added for {loan.customer.name}. Loan No: {loan.loan_number}"
+        )
 
-
-        # Redirect to loan detail page
+        messages.success(request, "Loan created successfully.")
         return redirect("gold_loan:loan_detail", loan_id=loan.id)
 
-    # -------------------------------
-    # GET — Show Page
-    # -------------------------------
     phone_initial = request.session.get(SESSION_LOAN_PHONE)
-    phone_form = OTPPhoneForm(initial={"phone_number": phone_initial})
 
-    return render(
-        request,
-        "gold_loan/loan_entry_step4.html",
-        {
-            "loan": loan,
-            "loan_id": loan.id,
-            "phone_form": phone_form,
-        }
-    )
+    return render(request, "new_customer/loan_entry_step4.html", {
+        "loan": loan,
+        "loan_id": loan.id,
+        "phone_initial": phone_initial,
+        "phone_form": OTPPhoneForm(initial={"phone_number": phone_initial}),
+    })
+
+
+####################################################
+# DELETE GOLD ITEM
+####################################################
+@login_required
+def delete_gold_item(request, item_id):
+    _require_access(request)
+
+    item = get_object_or_404(LoanGoldItem, pk=item_id)
+    loan = item.loan
+
+    for img in item.images.all():
+        img.delete()
+    item.delete()
+
+    messages.success(request, "Gold item deleted.")
+
+    return redirect("gold_loan:loan_entry_step2")
 
 
 @login_required
@@ -366,13 +436,13 @@ def loan_detail(request, loan_id):
     if principal_remaining is None:
         principal_remaining = _safe_invoke(loan, "principal_remaining") or None
 
-    # 🔥 ADD THIS LINE — FETCH DOCUMENTS
+    
     documents = loan.documents.all()   # OR loan.loandocument_set.all()
 
     return render(request, "gold_loan/loan_detail.html", {
         "loan": loan,
         "payments": payments,
-        "documents": documents,    # 🔥 SEND DOCUMENTS TO TEMPLATE
+        "documents": documents,    
         "interest_due": interest_due,
         "interest_paid": interest_paid,
         "interest_pending": interest_pending,
@@ -380,29 +450,28 @@ def loan_detail(request, loan_id):
         "remaining_due": loan.remaining_due,
     })
 
-############
-#############
+
+
+
+
 from django.db.models import Sum
 from decimal import Decimal
-
 
 @login_required
 def loan_payment(request, loan_id):
     loan = get_object_or_404(Loan.objects.select_related('customer'), id=loan_id)
     today = timezone.localdate()
-    
-    # ---------------------------
-    # FIX: Ensure interest starts for new loans
-    # ---------------------------
+
+   
     if loan.last_interest_calculated_date is None:
         loan.last_interest_calculated_date = loan.created_at.date()
         loan.save(update_fields=["last_interest_calculated_date"])
 
-    # 1) Accrue interest
-    loan.accrue_interest_up_to(today)
+    # Accrue interest including today's interest
+    loan.accrue_interest_up_to(today + timezone.timedelta(days=1))
     loan.refresh_from_db()
 
-    # 2) Aggregate existing payments
+    
     payments_agg = LoanPayment.objects.filter(loan=loan).aggregate(
         principal_sum=Sum('principal_component'),
         interest_sum=Sum('interest_component'),
@@ -411,30 +480,16 @@ def loan_payment(request, loan_id):
     principal_paid = payments_agg.get('principal_sum') or Decimal("0.00")
     interest_paid = payments_agg.get('interest_sum') or Decimal("0.00")
     total_paid = payments_agg.get('total_sum') or Decimal("0.00")
-
-    # 3) Loan values
-    original_principal = loan.total_loan_amount or Decimal("0.00")
-    try:
-        principal_remaining = loan.principal_remaining() or Decimal("0.00")
-    except:
-        principal_remaining = max(Decimal("0.00"), original_principal - principal_paid)
-
+    pending_interest = loan.pending_interest
+    original_principal = loan.total_loan_amount or Decimal("0.00") 
+    principal_remaining = loan.principal_remaining()
     total_interest_accrued = loan.total_interest_accrued or Decimal("0.00")
-    pending_interest = max(total_interest_accrued - interest_paid, Decimal("0.00"))
-
-    try:
-        daily_interest = quantize_money(loan.daily_interest_amount())
-    except:
-        daily_interest = Decimal("0.00")
-
+    daily_interest = quantize_money(loan.daily_interest_amount())
     closing_amount = quantize_money(principal_remaining + pending_interest)
     pending_amount = quantize_money(max(closing_amount - total_paid, Decimal("0.00")))
 
-    # -------------------------------------------------
-    # POST — Process Payment
-    # -------------------------------------------------
+    
     if request.method == "POST":
-
         payment_amount_raw = request.POST.get("payment_amount")
         medium = request.POST.get("medium", LoanPayment.MEDIUM_CASH)
         notes = request.POST.get("notes", "")
@@ -465,6 +520,11 @@ def loan_payment(request, loan_id):
 
             loan.refresh_from_db()
 
+            # 🔥 AUTO-CLOSE REDIRECT
+            if loan.status == Loan.STATUS_CLOSED:
+                messages.success(request, "Loan fully paid and CLOSED successfully.")
+                return redirect("gold_loan:closed_loans")
+
             Notification.objects.create(
                 customer=loan.customer,
                 loan=loan,
@@ -476,9 +536,8 @@ def loan_payment(request, loan_id):
 
         return redirect("gold_loan:loan_detail", loan_id=loan.id)
 
-    # -------------------------------------------------
-    # GET — Render page
-    # -------------------------------------------------
+
+    
     context = {
         "loan": loan,
         "original_principal": quantize_money(original_principal),
@@ -495,7 +554,6 @@ def loan_payment(request, loan_id):
     }
 
     return render(request, "gold_loan/loan_payment.html", context)
-
 
 
 
@@ -645,10 +703,9 @@ def customer_loans(request, customer_id):
     })
     
     
-
-
 def home(request):
-    loans = Loan.objects.all()
+    # Show Active + Draft loans (same as dashboard)
+    loans = Loan.objects.filter(status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT])
 
     pending_amount_total = sum([loan.remaining_due for loan in loans])
 
@@ -658,11 +715,18 @@ def home(request):
         "today_collections": LoanPayment.objects.filter(
             payment_date=timezone.localdate()
         ).aggregate(total=Sum("amount"))["total"] or 0,
-        "recent_loans": Loan.objects.order_by("-created_at")[:7],
+
+        # Show recently created active or draft loans
+        "recent_loans": Loan.objects.filter(
+            status__in=[Loan.STATUS_ACTIVE, Loan.STATUS_DRAFT]
+        ).order_by("-created_at")[:7],
+
         "pending_amount_total": pending_amount_total,
         "active_loans": loans.filter(status=Loan.STATUS_ACTIVE).count(),
     }
+
     return render(request, "gold_loan/home.html", context)
+
 
 
 def customers(request):
@@ -698,224 +762,6 @@ def customers(request):
         "customers": customers,
         "active_sort": sort_by,
     })
-
-    
-    
-    
-    
-# ADD LOAN FOR EXISTING CUSTOMER - STEPs
-# ================================
-# EXISTING CUSTOMER LOAN — STEP 1
-# Product Details (Gold Items + Loan Form)
-# ================================
-@login_required
-def add_loan_step2(request, customer_id):
-    _require_access(request)
-    
-    if request.method == "GET":
-        if "EXISTING_CUSTOMER_LOAN_ID" in request.session:
-            del request.session["EXISTING_CUSTOMER_LOAN_ID"]
-
-
-    customer = get_object_or_404(Customer, id=customer_id)
-
-    loan_id = request.session.get("EXISTING_CUSTOMER_LOAN_ID")
-    loan = Loan.objects.filter(id=loan_id).first() if loan_id else None
-
-    # ---------- POST ----------
-    if request.method == "POST":
-        loan_form = LoanForm(request.POST, instance=loan)
-        gold_formset = GoldItemFormSet(request.POST, request.FILES, prefix="items")
-
-        if loan_form.is_valid() and gold_formset.is_valid():
-            with transaction.atomic():
-                loan = loan_form.save(commit=False)
-                loan.customer = customer
-                loan.created_by = request.user
-                loan.save()
-
-                # Remove old items
-                loan.gold_items.all().delete()
-                total_grams = Decimal("0.00")
-
-                # Save new items
-                for form in gold_formset:
-                    if form.cleaned_data and not form.cleaned_data.get("DELETE"):
-                        item = form.save(commit=False)
-                        item.loan = loan
-                        item.save()
-
-                        # Save images
-                        for img_field in ("image_1", "image_2", "image_3", "image_4"):
-                            img = form.cleaned_data.get(img_field)
-                            if img:
-                                LoanGoldItemImage.objects.create(
-                                    gold_item=item, image=img
-                                )
-
-                        total_grams += item.grams or Decimal("0.00")
-
-                loan.total_actual_grams = total_grams
-                loan.save()
-
-                request.session["EXISTING_CUSTOMER_LOAN_ID"] = loan.id
-
-                # Go to documents upload (NEW STEP 2)
-                return redirect("gold_loan:add_loan_step2", customer_id=customer.id)
-
-        # INVALID → return back to template
-        return render(
-            request,
-            "existing_customer_loan/add_loan_step1.html",
-            {
-                "customer": customer,
-                "loan_form": loan_form,
-                "gold_formset": gold_formset,
-                "loan": loan,
-                "is_existing_customer": True,
-            }
-        )
-
-    # ---------- GET ----------
-    loan_form = LoanForm(instance=loan)
-
-    if loan:
-        initial_items = [
-        {
-            "item_name": item.item_name,
-            "carat_value": item.carat_value,
-            "grams": item.grams,
-            "description": item.description,
-        }
-        for item in loan.gold_items.all()
-    ]
-    else:
-        initial_items = []
-
-    gold_formset = GoldItemFormSet(initial=initial_items, prefix="items")
-
-    return render(
-        request,
-        "existing_customer_loan/add_loan_step1.html",
-        {
-            "customer": customer,
-            "loan_form": loan_form,
-            "gold_formset": gold_formset,
-            "loan": loan,
-            "is_existing_customer": True,
-        }
-    )
-
-
-# ================================
-# EXISTING CUSTOMER LOAN — STEP 2
-# Document Upload
-# ================================
-@login_required
-def add_loan_step3(request, customer_id):
-    _require_access(request)
-
-    loan_id = request.session.get("EXISTING_CUSTOMER_LOAN_ID")
-    if not loan_id:
-        messages.error(request, "Start adding loan from Step 1.")
-        return redirect("gold_loan:add_loan_step2", customer_id=customer_id)
-
-    loan = get_object_or_404(Loan, id=loan_id)
-
-    document_formset = DocumentFormSet(
-        request.POST or None,
-        request.FILES or None,
-        prefix="documents"
-    )
-
-    if request.method == "POST":
-        if document_formset.is_valid():
-            for form in document_formset:
-                if form.cleaned_data and not form.cleaned_data.get("DELETE"):
-                    doc = form.save(commit=False)
-                    doc.loan = loan
-                    doc.save()
-
-            # Go to OTP (NEW STEP 3)
-            return redirect("gold_loan:add_loan_step3", customer_id=customer_id)
-        else:
-            messages.error(request, "Please correct the document errors.")
-
-    return render(
-        request,
-        "existing_customer_loan/add_loan_step2.html",
-        {
-            "document_formset": document_formset,
-            "loan": loan,
-            "customer": loan.customer,
-            "is_existing_customer": True,
-        }
-    )
-
-
-# ================================
-# EXISTING CUSTOMER LOAN — STEP 3
-# OTP Verification
-# ================================
-@login_required
-def add_loan_step4(request, customer_id):
-    _require_access(request)
-
-    loan_id = request.session.get("EXISTING_CUSTOMER_LOAN_ID")
-    if not loan_id:
-        messages.error(request, "Complete previous steps first.")
-        return redirect("gold_loan:add_loan_step2", customer_id=customer_id)
-
-    loan = get_object_or_404(Loan, id=loan_id)
-
-    # Pre-fill phone number
-    phone_form = OTPPhoneForm(initial={"phone_number": loan.customer.mobile_number})
-
-    if request.method == "POST":
-        # Once OTP is verified (JS), finalize loan
-        loan.is_submitted = True
-        loan.save()
-        
-        
-        Notification.objects.create(
-        customer=loan.customer,
-        loan=loan,
-        type=Notification.TYPE_NEW_LOAN,
-        message=f"New loan added for {loan.customer.name}. Loan No: {loan.loan_number}"
-        )
-
-
-        # Clear session
-        if "EXISTING_CUSTOMER_LOAN_ID" in request.session:
-            del request.session["EXISTING_CUSTOMER_LOAN_ID"]
-
-        messages.success(request, "Loan successfully created.")
-        return redirect("gold_loan:customer_loans", customer_id=customer_id)
-
-    return render(
-        request,
-        "existing_customer_loan/add_loan_step3.html",
-        {
-            "loan": loan,
-            "loan_id": loan.id,
-            "phone_form": phone_form,
-            "customer": loan.customer,
-            "is_existing_customer": True,
-        }
-    )
-
-
-# -----------------------------
-
-
-
-from django.shortcuts import render
-from django.http import JsonResponse
-from .models import GoldRate
-
-def gold_calculator_home(request):
-    carat_rates = GoldRate.objects.all().order_by('carat')
-    return render(request, "gold_loan/gold_calculator.html", {"carat_rates": carat_rates})
 
 
 def calculate_gold_value(request):
@@ -971,3 +817,263 @@ def generate_overdue_notifications():
                 type=Notification.TYPE_OVERDUE,
                 message=f"{loan.customer.name} has not made a payment in {days_since} days."
             )
+
+@login_required
+def add_loan_step1(request, customer_id):
+    _require_access(request)
+
+    customer = get_object_or_404(Customer, pk=customer_id)
+
+    # Save customer + phone in session
+    request.session[SESSION_LOAN_CUSTOMER] = customer.id
+    request.session[SESSION_LOAN_PHONE] = customer.mobile_number
+    request.session.modified = True
+
+    # Fetch or create draft loan
+    loan_id = request.session.get(SESSION_LOAN_ID)
+    loan = Loan.objects.filter(pk=loan_id, customer=customer).first() if loan_id else None
+
+    if not loan:
+        loan = Loan.objects.create(
+            customer=customer,
+            created_by=request.user,
+            lot_no="TEMP",
+            approved_net_grams=0,
+            price_per_gram=0,
+            interest_rate=0,
+            total_loan_amount=0,
+        )
+        request.session[SESSION_LOAN_ID] = loan.id
+
+    # total grams
+    total_grams = loan.gold_items.aggregate(total=models.Sum("grams"))["total"] or 0
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        gold_item_form = LoanGoldItemForm(request.POST, request.FILES)
+
+        # ADD ITEM
+        if action in ["add_more", "save"]:
+            if gold_item_form.is_valid():
+                item = gold_item_form.save(commit=False)
+                item.loan = loan
+                item.save()
+
+                # Save images
+                for key in ["image_1", "image_2", "image_3", "image_4"]:
+                    img = gold_item_form.cleaned_data.get(key)
+                    if img:
+                        LoanGoldItemImage.objects.create(gold_item=item, image=img)
+
+                # messages.success(request, "Item added successfully.")
+                return redirect("gold_loan:add_loan_step1", customer_id=customer.id)
+
+            else:
+                messages.error(request, "Please correct product details.")
+
+        # PROCEED TO LOAN DETAILS
+        if action == "proceed_next":
+            if loan.gold_items.count() == 0:
+                messages.error(request, "Please add at least one product before continuing.")
+                return redirect("gold_loan:add_loan_step1", customer_id=customer.id)
+
+            return redirect("gold_loan:add_loan_step2", customer_id=customer.id)
+
+    else:
+        gold_item_form = LoanGoldItemForm()
+
+    return render(request, "existing_customer_loan/add_loan_step1.html", {
+    "loan": loan,
+    "gold_item_form": gold_item_form,
+    "total_grams": total_grams,
+    "customer": customer,
+    "is_existing_customer": True,
+})
+
+
+@login_required
+def add_loan_step2(request, customer_id):
+    _require_access(request)
+
+    customer = get_object_or_404(Customer, pk=customer_id)
+    loan_id = request.session.get(SESSION_LOAN_ID)
+
+    if not loan_id:
+        messages.error(request, "Start loan entry first.")
+        return redirect("gold_loan:add_loan_step1", customer_id=customer.id)
+
+    loan = get_object_or_404(Loan, pk=loan_id)
+    total_grams = loan.gold_items.aggregate(total=models.Sum("grams"))["total"] or 0
+
+    if total_grams == 0:
+        messages.error(request, "Please add at least one product before loan details.")
+        return redirect("gold_loan:add_loan_step1", customer_id=customer.id)
+
+    if request.method == "POST":
+        loan_form = LoanForm(request.POST, instance=loan)
+        if loan_form.is_valid():
+            loan_form.save()
+            messages.success(request, "Loan details saved.")
+            return redirect("gold_loan:add_loan_step3", customer_id=customer.id)
+        else:
+            messages.error(request, "Please fill all required loan fields.")
+    else:
+        loan_form = LoanForm(instance=loan, initial={"approved_net_grams": total_grams})
+
+    return render(request, "existing_customer_loan/add_loan_step2.html", {
+        "loan": loan,
+        "loan_form": loan_form,
+        "total_grams": total_grams,
+        "customer": customer,
+        "is_existing_customer": True,
+    })
+
+
+@login_required
+def add_loan_step3(request, customer_id):
+    _require_access(request)
+
+    customer = get_object_or_404(Customer, pk=customer_id)
+    loan_id = request.session.get(SESSION_LOAN_ID)
+
+    if not loan_id:
+        messages.error(request, "Start loan entry first.")
+        return redirect("gold_loan:add_loan_step1", customer_id=customer.id)
+
+    loan = get_object_or_404(Loan, pk=loan_id)
+
+    document_formset = DocumentFormSet(request.POST or None, request.FILES or None, prefix="documents")
+
+    if request.method == "POST":
+        if document_formset.is_valid():
+
+            # Save all documents
+            for form in document_formset:
+                if form.cleaned_data and not form.cleaned_data.get("DELETE"):
+                    doc = form.save(commit=False)
+                    doc.loan = loan
+                    doc.save()
+
+            return redirect("gold_loan:add_loan_step4", customer_id=customer.id)
+
+        else:
+            messages.error(request, "Please check document upload fields.")
+
+    return render(request, "existing_customer_loan/add_loan_step3.html", {
+        "document_formset": document_formset,
+        "loan": loan,
+        "customer": customer,
+        "is_existing_customer": True,
+    })
+
+
+@login_required
+def add_loan_step4(request, customer_id):
+    _require_access(request)
+
+    loan_id = request.session.get(SESSION_LOAN_ID)
+    if not loan_id:
+        messages.error(request, "Complete previous steps first.")
+        return redirect("gold_loan:add_loan_step1", customer_id=customer_id)
+
+    loan = get_object_or_404(Loan, pk=loan_id)
+
+    phone_initial = request.session.get(SESSION_LOAN_PHONE) or loan.customer.mobile_number
+    phone_form = OTPPhoneForm(initial={"phone_number": phone_initial})
+
+    if request.method == "POST":
+
+        Notification.objects.create(
+            customer=loan.customer,
+            loan=loan,
+            type=Notification.TYPE_NEW_LOAN,
+            message=f"New loan added for {loan.customer.name}. Loan No: {loan.loan_number}"
+        )
+
+        # cleanup
+        request.session.pop(SESSION_LOAN_ID, None)
+        request.session.pop(SESSION_LOAN_PHONE, None)
+
+        messages.success(request, "Loan created successfully.")
+        return redirect("gold_loan:loan_detail", loan_id=loan.id)
+
+    return render(request, "existing_customer_loan/add_loan_step4.html", {
+        "loan": loan,
+        "loan_id": loan.id,
+        "phone_form": phone_form,
+        "phone_initial": phone_initial,
+        "customer": loan.customer,
+        "is_existing_customer": True,
+    })
+
+
+
+@login_required
+def delete_loan_document(request, doc_id):
+    _require_access(request)
+
+    doc = get_object_or_404(LoanDocument, pk=doc_id)
+    customer_id = doc.loan.customer.id
+    loan = doc.loan
+
+    if doc.file:
+        doc.file.delete(save=False)
+
+    doc.delete()
+    messages.success(request, "Document deleted successfully.")
+
+    return redirect("gold_loan:add_loan_step3", customer_id=customer_id)
+
+
+
+@login_required
+def closed_loans(request):
+    _require_access(request)
+
+    loans = Loan.objects.filter(status=Loan.STATUS_CLOSED).order_by("-closed_date")
+
+    return render(request, "new/closed_loans.html", {
+        "loans": loans,
+        "total_closed": loans.count(),
+    })
+
+
+@login_required
+def loan_extend(request, loan_id):
+    _require_access(request)
+
+    loan = get_object_or_404(Loan, id=loan_id)
+
+    # Only process POST (after user confirms popup)
+    if request.method == "POST":
+
+        # 1️⃣ Close the old loan permanently
+        loan.status = Loan.STATUS_CLOSED
+        loan.closed_date = timezone.localdate()
+        loan.save(update_fields=["status", "closed_date"])
+
+        # 2️⃣ Create the new loan draft
+        new_loan = Loan.objects.create(
+            customer=loan.customer,
+            created_by=request.user,
+            lot_no="TEMP",
+            approved_net_grams=0,
+            price_per_gram=0,
+            interest_rate=0,
+            total_loan_amount=0,
+            previous_loan=loan,   # link old → new
+            status=Loan.STATUS_DRAFT,
+        )
+
+        # 3️⃣ Start the existing-customer loan creation flow
+        request.session["loan_wizard_customer_id"] = loan.customer.id
+        request.session["loan_wizard_loan_id"] = new_loan.id
+        request.session["loan_wizard_phone"] = loan.customer.mobile_number
+
+        messages.success(request, "Loan successfully extended. Please enter new loan details.")
+        return redirect("gold_loan:add_loan_step1", customer_id=loan.customer.id)
+
+    # If not POST, return back
+    return redirect("gold_loan:loan_detail", loan_id=loan.id)
+
+

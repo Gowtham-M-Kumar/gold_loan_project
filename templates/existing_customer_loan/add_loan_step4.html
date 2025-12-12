@@ -1,0 +1,113 @@
+{% extends 'gold_loan/base.html' %}
+{% load static %}
+
+{% block head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/pages.css' %}">
+<link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
+{% endblock %}
+
+{% block title %}Loan — Step 4 (OTP){% endblock %}
+
+{% block content %}
+
+<div class="entry-wrapper">
+
+    
+    <div class="steps-header">
+        <div class="step-tab">STEP 1<br><span>Product</span></div>
+        <div class="step-tab">STEP 2<br><span>Loan Details</span></div>
+        <div class="step-tab">STEP 3<br><span>Documents</span></div>
+        <div class="step-tab active">STEP 4<br><span>OTP</span></div>
+    </div>
+
+    <div class="entry-card">
+        <h2 class="step-title">Verify with OTP</h2>
+        <p class="step-desc">Verify the mobile number before creating the loan.</p>
+
+        <form method="post">
+            {% csrf_token %}
+
+            
+            <div class="form-grid">
+                <div>
+                    <label>Registered Phone Number *</label>
+
+                    <div style="
+                        padding:12px;
+                        border:1px solid #ccc;
+                        border-radius:8px;
+                        background:#f5f5f5;
+                        font-weight:600;
+                    ">
+                        {{ phone_initial }}
+                    </div>
+
+                    <input type="hidden" name="phone_number" value="{{ phone_initial }}">
+                </div>
+
+                
+                <div>
+                    <label>Enter OTP</label>
+                    <input
+                        id="otp_input"
+                        type="text"
+                        maxlength="4"
+                        placeholder="1234"
+                        style="width:100%; padding:12px; border-radius:8px; border:1px solid #ccc;"
+                    >
+                </div>
+            </div>
+
+            <p id="otp_message" style="margin-top:10px; font-weight:600;"></p>
+
+            
+            <div class="footer-nav">
+                <a href="{% url 'gold_loan:add_loan_step3' customer.id %}" class="btn outline">← Back</a>
+
+                <button type="button" id="sendOtpBtn" class="btn">Send OTP</button>
+                <button type="submit" id="verifyOtpBtn" class="btn" disabled>Verify OTP</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+
+
+<script>
+let generatedOtp = null;
+
+// ----------- SEND OTP -----------
+document.getElementById("sendOtpBtn").addEventListener("click", function () {
+    generatedOtp = Math.floor(1000 + Math.random() * 9000);  // 4-digit OTP
+
+    
+    document.getElementById("otp_input").value = generatedOtp;
+
+    const msg = document.getElementById("otp_message");
+    msg.innerHTML = "OTP sent successfully.";
+    msg.style.color = "green";
+
+    document.getElementById("verifyOtpBtn").disabled = false;
+});
+
+// ----------- VERIFY OTP -----------
+document.getElementById("verifyOtpBtn").addEventListener("click", function (e) {
+
+    const userOtp = document.getElementById("otp_input").value;
+
+    if (userOtp == generatedOtp) {
+        const msg = document.getElementById("otp_message");
+        msg.innerHTML = "OTP Verified! Creating loan…";
+        msg.style.color = "green";
+        return true;  
+    }
+
+    e.preventDefault();
+    const msg = document.getElementById("otp_message");
+    msg.innerHTML = "Invalid OTP. Try again.";
+    msg.style.color = "red";
+});
+</script>
+
+{% endblock %}

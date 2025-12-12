@@ -125,7 +125,7 @@
 
 {% block content %}
 
-<!-- ---------- STATS SECTION ---------- -->
+
 <div class="stats-grid">
 
     <div class="stat-card">
@@ -167,18 +167,11 @@
 </div>
 
 
-
-<!-- ---------- ACTIVE LOANS TABLE ---------- -->
 <div class="table-card">
 
     <div style="display:flex;justify-content:space-between;align-items:center;">
         <h3>Active Loans</h3>
 
-        <select id="statusFilter" class="filter-select">
-            <option value="all">All</option>
-            <option value="active">Active</option>
-            <option value="pending">Pending</option>
-        </select>
     </div>
 
     <table class="dashboard-table" id="loansTable">
@@ -189,7 +182,7 @@
                 <th>Amount</th>
                 <th>Status</th>
                 <th>Date</th>
-                <th>Risk</th>
+                
                 <th></th>
             </tr>
         </thead>
@@ -214,15 +207,7 @@
                 <td>{{ loan.get_status_display }}</td>
                 <td>{{ loan.created_at|date:"M d, Y" }}</td>
 
-                <td>
-                    <span class="risk-badge 
-                        {% if loan.risk_level == 'high' %}risk-high
-                        {% elif loan.risk_level == 'medium' %}risk-medium
-                        {% else %}risk-low{% endif %}
-                    ">
-                        {{ loan.risk_level|capfirst|default:"Low" }}
-                    </span>
-                </td>
+                
 
                 <td>
                     <a href="{% url 'gold_loan:loan_detail' loan.id %}" class="view-link">View</a>

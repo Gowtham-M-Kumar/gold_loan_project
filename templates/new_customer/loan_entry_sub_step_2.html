@@ -1,0 +1,294 @@
+{% extends "gold_loan/base.html" %}
+{% load static %}
+
+{% block head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/pages.css' %}">
+<link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
+<style>
+.card { padding:16px; border-radius:8px; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,0.03); }
+.item-row { border:1px solid #e5e7eb; padding:12px; border-radius:8px; margin-bottom:12px; background:#fff; }
+.preview-box { background:#fbfbfb; padding:12px; border-radius:8px; margin-top:8px; border:1px dashed #e5e7eb; }
+.field-error { color:#b91c1c; font-size:0.9rem; margin-top:6px; }
+.required { color:#d00; margin-left:6px; }
+
+/* Pledge section */
+.toggle-pledge {
+    margin-top:10px;
+    cursor:pointer;
+    font-weight:600;
+    color:#2563eb;
+}
+#pledge-box { display:none; margin-top:16px; }
+
+/* Amount Log table */
+.amount-row { 
+    display:grid; 
+    grid-template-columns: 150px 150px 150px 1fr auto; 
+    gap:10px; 
+    margin-bottom:10px; 
+}
+.amount-remove-btn {
+    background:#ffe3e3;
+    border:1px solid #ffb3b3;
+    padding:4px 8px;
+    border-radius:6px;
+    cursor:pointer;
+    color:#c00;
+}
+.add-amount-btn {
+    margin-top:10px;
+    background:#eef6ff;
+    padding:6px 14px;
+    border-radius:6px;
+    border:1px solid #bcd7ff;
+    cursor:pointer;
+    font-weight:600;
+}
+.total-amount-box { margin-top:10px; font-weight:600; }
+</style>
+{% endblock %}
+
+{% block title %}Loan — Loan Details{% endblock %}
+
+{% block content %}
+
+<div class="entry-wrapper">
+
+  <!-- WIZARD STEPS -->
+  <div class="steps-header">
+      <div class="step-tab">STEP 1<br><span>Personal</span></div>
+      <div class="step-tab">STEP 2<br><span>Product</span></div>
+      <div class="step-tab active">STEP 2B<br><span>Loan Details</span></div>
+      <div class="step-tab">STEP 3<br><span>Documents</span></div>
+      <div class="step-tab">STEP 4<br><span>OTP</span></div>
+  </div>
+
+  <div class="entry-card">
+
+    <h2 class="step-title">Loan Details</h2>
+    <p class="step-desc">Confirm loan values and proceed to document upload.</p>
+
+    {% if messages %}
+      {% for msg in messages %}
+        <div class="alert {% if msg.tags %}alert-{{ msg.tags }}{% endif %}">{{ msg }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <form method="post" novalidate>
+      {% csrf_token %}
+
+      <!-- SUMMARY -->
+      <div class="card">
+        <h4>Summary</h4>
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+          <div><strong>Total grams (items):</strong> {{ total_grams }} g</div>
+          <div><strong>Number of items:</strong> {{ loan.gold_items.count }}</div>
+        </div>
+      </div>
+
+      <!-- MAIN LOAN CONFIG -->
+      <div class="card" style="margin-top:16px;" id="loan-details-card">
+        <h4>Loan configuration</h4>
+
+        {% if loan_form.non_field_errors %}
+        <div class="alert alert-danger">
+          {% for e in loan_form.non_field_errors %}
+            <div>{{ e }}</div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+
+          <div>
+            <label>{{ loan_form.lot_no.label_tag }} *</label>
+            {{ loan_form.lot_no }}
+          </div>
+
+          <div>
+            <label>Approved Net Grams (Auto)</label>
+            <input type="number" readonly class="form-control"
+                   name="approved_net_grams" value="{{ total_grams }}"
+                   style="background:#f6f6f6;">
+          </div>
+
+          <div>
+            <label>{{ loan_form.price_per_gram.label_tag }} *</label>
+            {{ loan_form.price_per_gram }}
+          </div>
+
+          <div>
+            <label>{{ loan_form.interest_rate.label_tag }} *</label>
+            {{ loan_form.interest_rate }}
+          </div>
+
+          <div style="grid-column:1 / -1;">
+            <label>{{ loan_form.notes.label_tag }}</label>
+            {{ loan_form.notes }}
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ========================== -->
+      <!-- ADD / EDIT COMPANY PLEDGE -->
+      <!-- ========================== -->
+      <div class="toggle-pledge" onclick="togglePledge()">+ Add / Edit Company Pledge</div>
+
+      <div id="pledge-box" class="card">
+
+        <h4 style="margin-bottom:12px;">Company Pledge Details</h4>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div>
+            <label>Bank Name *</label>
+            {{ loan_form.pledge_bank_name }}
+          </div>
+
+          <div>
+            <label>Pledge Receipt No *</label>
+            {{ loan_form.pledge_receipt_no }}
+          </div>
+
+          <div style="grid-column:1 / -1;">
+            <label>Bank Address *</label>
+            {{ loan_form.pledge_bank_address }}
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ========================== -->
+      <!-- AMOUNT LOG SECTION -->
+      <!-- ========================== -->
+      {% comment %} <div class="card" style="margin-top:16px;">
+        <h4>Amount Logs</h4>
+
+        <div id="amount-container"></div>
+
+        <button type="button" class="add-amount-btn" onclick="addAmountRow()">+ Add Amount</button>
+
+        <div class="total-amount-box">
+          Total Amount: ₹ <span id="totalAmount">0.00</span>
+        </div>
+      </div> {% endcomment %}
+
+      <!-- PREVIEW BOX -->
+      <div class="preview-box">
+        <strong>Preview calculations</strong>
+        <div style="margin-top:8px;">
+          <div>Principal (price × grams): <span id="principalVal">—</span></div>
+          <div>Daily interest: <span id="dailyVal">—</span></div>
+        </div>
+      </div>
+
+      <!-- FOOTER BUTTONS -->
+      <div style="margin-top:18px;display:flex;gap:12px;justify-content:flex-end;">
+        <a href="{% url 'gold_loan:loan_entry_step2' %}" class="btn btn-secondary">Back to Product</a>
+        <button type="submit" id="submitLoanBtn" class="btn btn-primary">
+          Proceed → Documents
+        </button>
+      </div>
+
+    </form>
+  </div>
+</div>
+
+
+<script>
+// ========================
+// Toggle Pledge Box
+// ========================
+function togglePledge() {
+  const box = document.getElementById("pledge-box");
+  box.style.display = box.style.display === "none" ? "block" : "none";
+}
+
+// ========================
+// Add Amount Row
+// ========================
+let amountIndex = 0;
+
+function addAmountRow() {
+  const container = document.getElementById("amount-container");
+
+  const row = document.createElement("div");
+  row.className = "amount-row";
+  row.setAttribute("data-row", amountIndex);
+
+  row.innerHTML = `
+    <input type="date" name="amount_log_date_${amountIndex}" class="form-control">
+    <input type="number" step="0.01" name="amount_log_amount_${amountIndex}" class="form-control amount-field">
+    <select name="amount_log_medium_${amountIndex}" class="form-control">
+        <option value="cash">Cash</option>
+        <option value="upi">UPI</option>
+        <option value="bank">Bank</option>
+    </select>
+    <input type="text" name="amount_log_notes_${amountIndex}" class="form-control" placeholder="Notes">
+    <button type="button" class="amount-remove-btn" onclick="removeAmountRow(this)">X</button>
+  `;
+
+  container.appendChild(row);
+  amountIndex++;
+
+  updateTotalAmount();
+}
+
+// ========================
+// Remove row
+// ========================
+function removeAmountRow(btn) {
+  btn.parentElement.remove();
+  updateTotalAmount();
+}
+
+// ========================
+// Sum Amount Values
+// ========================
+function updateTotalAmount() {
+  let total = 0;
+  document.querySelectorAll(".amount-field").forEach(el => {
+    const val = parseFloat(el.value);
+    if (!isNaN(val)) total += val;
+  });
+
+  document.getElementById("totalAmount").innerText = total.toFixed(2);
+}
+
+document.addEventListener("input", function(e) {
+  if (e.target.classList.contains("amount-field")) {
+    updateTotalAmount();
+  }
+});
+
+// ========================
+// Preview Calculation
+// ========================
+(function () {
+  function parseNum(el) {
+    if (!el) return 0;
+    const v = el.value || el.textContent || "0";
+    return parseFloat(v.replace(/[^\d.-]/g, "")) || 0;
+  }
+
+  function updatePreview() {
+    const price = parseNum(document.querySelector('[name="price_per_gram"]'));
+    const grams = parseNum(document.querySelector('[name="approved_net_grams"]'));
+    const rate = parseNum(document.querySelector('[name="interest_rate"]'));
+
+    const principal = price * grams;
+    const daily = principal > 0 ? (principal * rate) / (365 * 100) : 0;
+
+    document.getElementById("principalVal").innerText = "₹ " + principal.toFixed(2);
+    document.getElementById("dailyVal").innerText = "₹ " + daily.toFixed(2);
+  }
+
+  document.addEventListener("input", updatePreview);
+  window.addEventListener("load", updatePreview);
+})();
+</script>
+
+
+
+{% endblock %}

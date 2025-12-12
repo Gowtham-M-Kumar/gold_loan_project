@@ -1,17 +1,14 @@
-# gold_loan/forms.py
+
 from django import forms
-from django.forms import BaseFormSet, formset_factory, modelformset_factory
+from django.forms import BaseFormSet, formset_factory
 from decimal import Decimal
 
 from .models import (
     Customer,
     Loan,
-    LoanAmountLog,
-    LoanClosureDocument,
     LoanDocument,
     LoanGoldItem,
     LoanGoldItemImage,
-    LoanPayment,
 )
 
 DOCUMENT_TYPES = [
@@ -44,9 +41,7 @@ class RequiredFormSet(BaseFormSet):
             raise forms.ValidationError("Please add at least one entry.")
 
 
-# -----------------------------
-# Customer Form
-# -----------------------------
+
 class CustomerForm(forms.ModelForm):
     class Meta:
         model = Customer
@@ -66,10 +61,13 @@ class CustomerForm(forms.ModelForm):
         }
 
 
-# -----------------------------
-# Loan Form (Step 2)
-# -----------------------------
+
 class LoanForm(forms.ModelForm):
+    lot_no = forms.CharField(required=True)
+    approved_net_grams = forms.DecimalField(required=True, min_value=0.01)
+    price_per_gram = forms.DecimalField(required=True, min_value=0.01)
+    interest_rate = forms.DecimalField(required=True, min_value=0.01)
+
     class Meta:
         model = Loan
         fields = [
@@ -83,15 +81,16 @@ class LoanForm(forms.ModelForm):
             "pledge_receipt_no",
         ]
         widgets = {
-            "lot_no": forms.TextInput(attrs={"class": "form-control"}),
-            "approved_net_grams": forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}),
-            "price_per_gram": forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}),
-            "interest_rate": forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}),
+            "lot_no": forms.TextInput(attrs={"class": "form-control", "required": "required"}),
+            "approved_net_grams": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "required": "required"}),
+            "price_per_gram": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "required": "required"}),
+            "interest_rate": forms.NumberInput(attrs={"class": "form-control", "step": "0.01", "required": "required"}),
             "notes": forms.Textarea(attrs={"rows": 3, "class": "form-control"}),
             "pledge_bank_name": forms.TextInput(attrs={"class": "form-control"}),
             "pledge_bank_address": forms.Textarea(attrs={"rows": 3, "class": "form-control"}),
             "pledge_receipt_no": forms.TextInput(attrs={"class": "form-control"}),
         }
+
 
 
 
@@ -108,10 +107,7 @@ class LoanForm(forms.ModelForm):
         return p
 
 
-# -----------------------------
-# Loan Document Form (Step 3)
-# with "Other" option support
-# -----------------------------
+
 class LoanDocumentForm(forms.ModelForm):
     OTHER_OPTION = "__other__"
 
@@ -132,12 +128,6 @@ class LoanDocumentForm(forms.ModelForm):
     )
 
     class Meta:
-        
-        document_type = forms.ChoiceField(
-        choices=DOCUMENT_TYPES,
-        widget=forms.Select(attrs={"class": "doc-type-select"})
-    )
-        
         model = LoanDocument
         fields = ["document_type", "other_document_name", "file"]
 
@@ -155,15 +145,40 @@ class LoanDocumentForm(forms.ModelForm):
         return cleaned
 
 
-# -----------------------------
-# Gold Item Form (Step 2)
-# (Option C: form accepts 4 upload inputs; view will create LoanGoldItemImage rows)
-# -----------------------------
+
 class LoanGoldItemForm(forms.ModelForm):
-    image_1 = forms.ImageField(required=False)
-    image_2 = forms.ImageField(required=False)
-    image_3 = forms.ImageField(required=False)
-    image_4 = forms.ImageField(required=False)
+
+    item_name = forms.CharField(required=False, widget=forms.TextInput(attrs={
+        "class": "form-control",
+        "required": False
+    }))
+
+    carat_value = forms.ChoiceField(
+        required=False,
+        choices=LoanGoldItem.CARAT_CHOICES,
+        widget=forms.Select(attrs={
+            "class": "form-control",
+            "required": False
+        })
+    )
+
+
+    grams = forms.DecimalField(required=False, widget=forms.NumberInput(attrs={
+        "class": "form-control",
+        "step": "0.01",
+        "required": False
+    }))
+
+    description = forms.CharField(
+        required=False,
+        widget=forms.Textarea(attrs={"class": "form-control","rows":3,"required": False})
+    )
+
+
+    image_1 = forms.ImageField(required=False, widget=forms.ClearableFileInput(attrs={"required": False}))
+    image_2 = forms.ImageField(required=False, widget=forms.ClearableFileInput(attrs={"required": False}))
+    image_3 = forms.ImageField(required=False, widget=forms.ClearableFileInput(attrs={"required": False}))
+    image_4 = forms.ImageField(required=False, widget=forms.ClearableFileInput(attrs={"required": False}))
 
     class Meta:
         model = LoanGoldItem
@@ -172,6 +187,21 @@ class LoanGoldItemForm(forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
 
+        action = self.data.get("action")
+
+        
+        if action == "continue":
+            return cleaned
+
+      
+        item_name = cleaned.get("item_name")
+        carat_value = cleaned.get("carat_value")
+        grams = cleaned.get("grams")
+
+        if not item_name or not carat_value or not grams:
+            raise forms.ValidationError("Please fill in item name, carat value, and grams.")
+
+        # image validation
         images = [
             cleaned.get("image_1"),
             cleaned.get("image_2"),
@@ -182,60 +212,10 @@ class LoanGoldItemForm(forms.ModelForm):
         uploaded_count = sum(1 for img in images if img)
 
         if uploaded_count < 2:
-            raise forms.ValidationError(
-                "Please upload at least 2 images for this gold item."
-            )
+            raise forms.ValidationError("Please upload at least 2 images.")
 
         return cleaned
 
-
-# -----------------------------
-# Payment Form
-# -----------------------------
-class PaymentForm(forms.ModelForm):
-    class Meta:
-        model = LoanPayment
-        fields = ["payment_date", "amount", "medium", "notes"]
-        widgets = {
-            "payment_date": forms.DateInput(attrs={"type": "date", "class": "form-control"}),
-            "amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}),
-            "medium": forms.Select(attrs={"class": "form-control"}),
-            "notes": forms.Textarea(attrs={"rows": 2, "class": "form-control"}),
-        }
-
-    def clean_amount(self):
-        amt = self.cleaned_data.get('amount')
-        if amt is None or amt <= 0:
-            raise forms.ValidationError("Enter a payment amount greater than zero.")
-        return amt
-
-
-
-# -----------------------------
-# Company Log Form
-# -----------------------------
-class CompanyAmountLogForm(forms.ModelForm):
-    class Meta:
-        model = LoanAmountLog
-        fields = ["log_date", "amount", "medium", "notes"]
-        widgets = {
-            "log_date": forms.DateInput(attrs={"type": "date"}),
-            "notes": forms.Textarea(attrs={"rows": 2}),
-        }
-
-
-# -----------------------------
-# Closure Document Form
-# -----------------------------
-class ClosureDocumentForm(forms.ModelForm):
-    class Meta:
-        model = LoanClosureDocument
-        fields = ["document_type", "file"]
-
-
-# -----------------------------
-# OTP Forms
-# -----------------------------
 class OTPPhoneForm(forms.Form):
     phone_number = forms.CharField(
         max_length=20,
@@ -250,10 +230,6 @@ class OTPVerificationForm(forms.Form):
     )
 
 
-# -----------------------------
-# FORMSET FACTORIES
-# (must always stay at bottom)
-# -----------------------------
 DocumentFormSet = formset_factory(
     LoanDocumentForm,
     formset=RequiredFormSet,
@@ -265,16 +241,4 @@ GoldItemFormSet = formset_factory(
     formset=RequiredFormSet,
     extra=1,   # ensures at least one blank form
     max_num=1  # makes sure only 1 product entry is allowed
-)
-
-
-
-PaymentFormSet = formset_factory(PaymentForm, extra=1)
-
-CompanyLogFormSet = formset_factory(CompanyAmountLogForm, extra=1)
-
-ClosureDocumentFormSet = formset_factory(
-    ClosureDocumentForm,
-    formset=RequiredFormSet,
-    extra=1
 )

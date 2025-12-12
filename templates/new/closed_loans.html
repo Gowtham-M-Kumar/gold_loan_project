@@ -1,0 +1,236 @@
+{% extends 'gold_loan/base.html' %}
+{% load static %}
+
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/home.css' %}">
+<link rel="stylesheet" href="{% static 'css/ga-layout.css' %}">
+
+<style>
+/* Reusing EXACT dashboard styles */
+
+.table-card {
+    background: #fff;
+    padding: 0;
+    border-radius: 14px;
+    box-shadow: 0 2px 7px rgba(0,0,0,0.07);
+    overflow: hidden;
+    margin-top: 20px;
+}
+
+.table-card h3 {
+    margin: 0;
+    padding: 18px 22px;
+    font-size: 18px;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+table.dashboard-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+table.dashboard-table th {
+    text-align: left;
+    font-size: 13px;
+    padding: 14px 18px;
+    background: #f9fafb;
+    border-bottom: 1px solid #e5e7eb;
+    color: #6b7280;
+}
+
+table.dashboard-table td {
+    padding: 14px 18px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 14px;
+    vertical-align: middle;
+}
+
+.customer-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.customer-cell img {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.badge-status {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: white;
+}
+
+.badge-closed { background: #6b7280; }  /* Grey */
+</style>
+
+{% endblock %}
+
+{% block content %}
+
+<!-- PAGE TITLE -->
+<h2 class="fw-bold mb-3">Closed Loans</h2>
+
+
+<!-- CLOSED LOANS TABLE -->
+<div class="table-card">
+
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>Closed Loans ({{ total_closed }})</h3>
+    </div>
+
+    <table class="dashboard-table">
+        <thead>
+            <tr>
+                <th>Loan No</th>
+                <th>Customer</th>
+                <th>Closed Amount</th>
+                <th>Closed On</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
+
+        <tbody>
+        {% for loan in loans %}
+            <tr>
+                <td>{{ loan.loan_number }}</td>
+
+                <td>
+                    <div class="customer-cell">
+                        {% if loan.customer.photo %}
+                            <img src="{{ loan.customer.photo.url }}" alt="">
+                        {% else %}
+                            <img src="{% static 'images/avatar.png' %}" alt="">
+                        {% endif %}
+                        <span>{{ loan.customer.name }}</span>
+                    </div>
+                </td>
+
+                <td>₹{{ loan.total_loan_amount }}</td>
+
+                <td>{{ loan.closed_date|date:"M d, Y" }}</td>
+
+                <td>
+                    <span class="badge-status badge-closed">Closed</span>
+                </td>
+
+                <td>
+                    <a href="{% url 'gold_loan:loan_detail' loan.id %}" class="view-link">View</a><br>
+
+                    <a href="#"
+                    class="view-link"
+                    style="color:#16a34a;"
+                    onclick="printReceipt(
+                            '{{ loan.customer.name }}',
+                            '{{ loan.loan_number }}',
+                            '{{ loan.closed_date|date:"d M Y" }}',
+                            '{{ loan.total_loan_amount }}',
+                            'Loan Closed'
+                    )">
+                        Receipt
+                    </a>
+                </td>
+
+                
+            </tr>
+
+        {% empty %}
+            <tr>
+                <td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">
+                    No closed loans yet.
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+
+
+<script>
+feather.replace();
+
+function printReceipt(customerName, loanNumber, date, amount, medium) {
+
+    const receiptHTML = `
+        <html>
+        <head>
+            <title>Loan Closure Receipt</title>
+
+            <style>
+                body {
+                    font-family: Arial, sans-serif;
+                    padding: 20px;
+                }
+                .receipt-box {
+                    max-width: 500px;
+                    margin: auto;
+                    padding: 20px;
+                    border: 1px solid #ccc;
+                    border-radius: 10px;
+                    background: #fff;
+                }
+                .receipt-box h2 {
+                    text-align: center;
+                    margin-bottom: 20px;
+                    font-size: 22px;
+                }
+                .receipt-row {
+                    display: flex;
+                    justify-content: space-between;
+                    margin: 8px 0;
+                    font-size: 16px;
+                }
+                .receipt-footer {
+                    margin-top: 25px;
+                    text-align: center;
+                    font-size: 14px;
+                    color: #555;
+                }
+            </style>
+
+        </head>
+        <body>
+
+            <div class="receipt-box">
+                <h2>Loan Closure Receipt</h2>
+
+                <div class="receipt-row"><strong>Customer:</strong> <span>${customerName}</span></div>
+                <div class="receipt-row"><strong>Loan No:</strong> <span>${loanNumber}</span></div>
+                <div class="receipt-row"><strong>Closed On:</strong> <span>${date}</span></div>
+                <div class="receipt-row"><strong>Total Paid:</strong> <span>₹${amount}</span></div>
+                <div class="receipt-row"><strong>Status:</strong> <span>${medium}</span></div>
+
+                <div class="receipt-footer">
+                    Thank you for clearing your loan.
+                </div>
+            </div>
+
+        </body>
+        </html>
+    `;
+
+    const printWindow = window.open("", "_blank", "width=600,height=700");
+    printWindow.document.open();
+    printWindow.document.write(receiptHTML);
+    printWindow.document.close();
+
+    printWindow.onload = function () {
+        printWindow.print();
+    };
+}
+
+
+</script>
+{% endblock %}

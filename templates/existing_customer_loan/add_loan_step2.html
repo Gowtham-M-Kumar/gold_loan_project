@@ -1,166 +1,266 @@
-{% extends 'gold_loan/base.html' %}
+{% extends "gold_loan/base.html" %}
 {% load static %}
 
 {% block head %}
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'css/pages.css' %}">
 <link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
+<style>
+.card { padding:16px; border-radius:8px; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,0.03); }
+.item-row { border:1px solid #e5e7eb; padding:12px; border-radius:8px; margin-bottom:12px; background:#fff; }
+.preview-box { background:#fbfbfb; padding:12px; border-radius:8px; margin-top:8px; border:1px dashed #e5e7eb; }
+.field-error { color:#b91c1c; font-size:0.9rem; margin-top:6px; }
+.required { color:#d00; margin-left:6px; }
+</style>
 {% endblock %}
 
-{% block title %}Loan — Step 2 (Documents){% endblock %}
+{% block title %}Add Loan — Step 2 (Loan Details){% endblock %}
 
 {% block content %}
 <div class="entry-wrapper">
 
-    <div class="steps-header">
-        <div class="step-tab">STEP 1<br><span>Product</span></div>
-        <div class="step-tab active">STEP 2<br><span>Documents</span></div>
-        <div class="step-tab">STEP 3<br><span>OTP</span></div>
-    </div>
+  <div class="steps-header">
+      <div class="step-tab">STEP 1<br><span>Product</span></div>
+      <div class="step-tab active">STEP 2<br><span>Loan Details</span></div>
+      <div class="step-tab">STEP 3<br><span>Documents</span></div>
+      <div class="step-tab">STEP 4<br><span>OTP</span></div>
+  </div>
 
-    <div class="entry-card">
-        <h2 class="step-title">Loan Documents</h2>
-        <p class="step-desc">Upload necessary documents for this loan.</p>
+  <div class="entry-card">
 
-        <form method="post" enctype="multipart/form-data">
-            {% csrf_token %}
+    <h2 class="step-title">Loan Details</h2>
+    <p class="step-desc">Confirm loan values and proceed to document upload.</p>
 
-            {{ document_formset.management_form }}
+    <form method="post">
+      {% csrf_token %}
 
-            <!-- DOCUMENT FORMS WRAPPER -->
-            <div id="documentForms">
-                {% for form in document_formset %}
-                <div class="card doc-item" style="margin-bottom:18px; padding:18px; border-radius:12px;">
+      <!-- SUMMARY -->
+      <div class="card">
+        <h4>Summary</h4>
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+          <div><strong>Total grams (items):</strong> {{ total_grams }} g</div>
+          <div><strong>Number of items:</strong> {{ loan.gold_items.count }}</div>
+        </div>
+      </div>
 
-                    {{ form.non_field_errors }}
+      <!-- LOAN CONFIG -->
+      <div class="card" style="margin-top:16px;" id="loan-details-card">
+        <h4>Loan Configuration</h4>
 
-                    <!-- Header -->
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <h4 style="margin:0;">Document {{ forloop.counter }}</h4>
+        {% if loan_form.non_field_errors %}
+        <div class="alert alert-danger">
+            {% for e in loan_form.non_field_errors %}
+                <div>{{ e }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
 
-                        {% if document_formset.can_delete %}
-                        <button type="button" class="btn btn-danger-outline remove-doc" 
-                                style="font-size:12px; padding:4px 8px;">
-                            Remove
-                        </button>
-                        {% endif %}
-                    </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          
+          <!-- LOT NO -->
+          <div>
+            <label>{{ loan_form.lot_no.label }} <span class="required">*</span></label>
+            {{ loan_form.lot_no }}
+            {% if loan_form.lot_no.errors %}
+              <div class="field-error">{{ loan_form.lot_no.errors|join:", " }}</div>
+            {% endif %}
+          </div>
 
-                    <!-- Document Type -->
-                    <div style="margin-top:10px;">
-                        <label>Document type:</label>
-                        {{ form.document_type }}
-                    </div>
+          <!-- APPROVED GRAMS -->
+          <div>
+            <label>Approved Net Grams <small>(auto)</small></label>
+            <input type="number" name="approved_net_grams" class="form-control"
+              value="{{ total_grams }}" readonly style="background:#f6f6f6;">
+          </div>
 
-                    <!-- OTHER DOC NAME -->
-                    <div class="other-doc-field" style="display:none; margin-top:10px;">
-                        {{ form.other_document_name.label_tag }}
-                        {{ form.other_document_name }}
-                    </div>
+          <!-- PRICE PER GRAM -->
+          <div>
+            <label>Price Per Gram <span class="required">*</span></label>
+            {{ loan_form.price_per_gram }}
+            {% if loan_form.price_per_gram.errors %}
+              <div class="field-error">{{ loan_form.price_per_gram.errors|join:", " }}</div>
+            {% endif %}
+          </div>
 
-                    <!-- File Upload -->
-                    <!-- File Upload with Camera -->
-                    <div style="margin-top:10px;">
-                        {{ form.file.label_tag }}
+          <!-- INTEREST RATE -->
+          <div>
+            <label>Interest Rate (%) <span class="required">*</span></label>
+            {{ loan_form.interest_rate }}
+            {% if loan_form.interest_rate.errors %}
+              <div class="field-error">{{ loan_form.interest_rate.errors|join:", " }}</div>
+            {% endif %}
+          </div>
 
-                        <div class="file-input-wrapper">
-                            {{ form.file }}
+          <!-- NOTES -->
+          <div style="grid-column:1 / -1;">
+            <label>Notes</label>
+            {{ loan_form.notes }}
+          </div>
+        </div>
+      </div>
 
-                            <button type="button"
-                                    class="btn outline open-camera"
-                                    data-target="{{ form.file.id_for_label }}">
-                                Use Camera
-                            </button>
-                        </div>
-                    </div>
+      <!-- BANK DETAILS SECTION -->
+      <div class="card" style="margin-top:16px;">
+        <h4>Pledge Bank Details</h4>
 
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
 
-                    {{ form.DELETE }}
+          <!-- BANK NAME -->
+          <div>
+            <label>{{ loan_form.pledge_bank_name.label }}</label>
+            {{ loan_form.pledge_bank_name }}
+          </div>
 
-                </div>
-                {% endfor %}
-            </div>
+          <!-- RECEIPT NO -->
+          <div>
+            <label>{{ loan_form.pledge_receipt_no.label }}</label>
+            {{ loan_form.pledge_receipt_no }}
+          </div>
 
-            <!-- ADD MORE DOCUMENT BUTTON -->
-            <button type="button" id="addMoreDocsBtn" class="btn btn-secondary" 
-                    style="margin-bottom:20px;">
-                + Add Another Document
-            </button>
+          <!-- BANK ADDRESS FULL WIDTH -->
+          <div style="grid-column:1 / -1;">
+            <label>{{ loan_form.pledge_bank_address.label }}</label>
+            {{ loan_form.pledge_bank_address }}
+          </div>
+        </div>
+      </div>
 
-            <!-- Navigation Buttons -->
-            <div style="display:flex; justify-content:flex-end; gap:12px;">
-                <a href="{% url 'gold_loan:add_loan_step1' customer.id %}" class="btn btn-secondary">Back</a>
-                <button class="btn btn-primary">Continue →</button>
-            </div>
+      <!-- PREVIEW CALCULATIONS -->
+      <div class="preview-box">
+        <strong>Preview calculations</strong>
+        <div style="margin-top:8px;">
+          <div>Principal: <span id="principalVal">—</span></div>
+          <div>Daily Interest: <span id="dailyVal">—</span></div>
+        </div>
+      </div>
 
-        </form>
-    </div>
+      <!-- BUTTONS -->
+      <div style="margin-top:18px;display:flex;gap:12px;justify-content:flex-end;">
+        <a href="{% url 'gold_loan:add_loan_step1' customer.id %}" class="btn btn-secondary">← Back</a>
+        <button type="submit" id="submitLoanBtn" class="btn btn-primary">Proceed → Documents</button>
+      </div>
+
+    </form>
+
+  </div>
 </div>
 
-<!-- JAVASCRIPT -->
 <script>
-document.addEventListener("DOMContentLoaded", function () {
+(function () {
+  // Helper: safely parse a number from input or text
+  function parseNumFrom(selectorOrEl) {
+    if (!selectorOrEl) return 0;
+    let el = (typeof selectorOrEl === 'string') ? document.querySelector(selectorOrEl) : selectorOrEl;
+    if (!el) return 0;
 
-    const docContainer = document.getElementById("documentForms");
-    const addBtn = document.getElementById("addMoreDocsBtn");
+    // If it's an input/select/textarea, use .value
+    if ('value' in el) {
+      const v = el.value;
+      if (v === null || v === undefined || v === '') return 0;
+      return parseFloat(String(v).replace(/,/g, '').trim()) || 0;
+    }
 
-    // Correct TOTAL_FORMS reference using prefix="documents"
-    let totalForms = document.getElementById("id_documents-TOTAL_FORMS");
+    // Otherwise use textContent
+    const txt = el.textContent || el.innerText || '';
+    if (!txt) return 0;
+    // allow "₹ 1,234.56" formats
+    return parseFloat(txt.replace(/[^\d.-]+/g, '')) || 0;
+  }
 
-    addBtn.addEventListener("click", function () {
+  function formatMoney(n) {
+    if (isNaN(n)) n = 0;
+    // keep two decimals
+    return '₹ ' + Number(n).toFixed(2);
+  }
 
-    let formIndex = parseInt(totalForms.value);
+  // Locate the important fields with fallbacks
+  function findFieldCandidates() {
+    return {
+      priceEl: document.querySelector('[name="price_per_gram"]') || document.querySelector('#price_per_gram') || document.querySelector('.price_per_gram'),
+      gramsEl: document.querySelector('[name="approved_net_grams"]') || document.querySelector('#approved_net_grams') || document.querySelector('[data-grams]') || document.querySelector('.approved_net_grams') || null,
+      rateEl: document.querySelector('[name="interest_rate"]') || document.querySelector('#interest_rate') || document.querySelector('.interest_rate'),
+      // simulation controls (optional)
+      simDaysEl: document.querySelector('#simDays') || document.querySelector('#sim_days') || document.querySelector('#sim_days_input'),
+      // display elements
+      principalValEl: document.getElementById('principalVal'),
+      dailyValEl: document.getElementById('dailyVal'),
+      simulatedSummaryValueEl: document.getElementById('simulatedSummaryValue'),
+      simInterestPanelEl: document.getElementById('simInterestPanel') || document.getElementById('sim_interest'),
+      dailyInterestLabelEl: document.getElementById('dailyInterestLabel'),
+    };
+  }
 
-    let newFormHtml = docContainer.children[0].outerHTML.replace(
-        /documents-(\d)+/g,
-        `documents-${formIndex}`
-    );
+  function computeAndRender() {
+    const f = findFieldCandidates();
+    const price = parseNumFrom(f.priceEl);
+    // approved_net_grams may be read-only input OR displayed as text; handle both
+    let grams = 0;
+    if (f.gramsEl) grams = parseNumFrom(f.gramsEl);
+    else {
+      // try to find `total_grams` in template spans if any
+      const alt = document.querySelector('[data-total-grams]') || document.querySelector('.total-grams');
+      if (alt) grams = parseNumFrom(alt);
+    }
+    const rate = parseNumFrom(f.rateEl);
 
-    docContainer.insertAdjacentHTML("beforeend", newFormHtml);
+    const principal = price * grams;
+    const daily = (principal > 0 && rate > 0) ? (principal * rate) / (365 * 100) : 0;
 
-    totalForms.value = formIndex + 1;
+    // update displays if present
+    if (f.principalValEl) f.principalValEl.textContent = principal ? formatMoney(principal) : formatMoney(0);
+    if (f.dailyValEl) f.dailyValEl.textContent = daily ? formatMoney(daily) : formatMoney(0);
 
-    refreshRemoveButtons();
-    refreshOtherFields();
+    // update "Interest Till Date (Simulated)" summary if present
+    if (f.simulatedSummaryValueEl) {
+      // if simDays exists and >0, compute simulated = pending_interest + daily * days
+      // but if no simDays present, set to pending_interest placeholder (we can't read backend pending here)
+      const days = (f.simDaysEl ? parseInt(f.simDaysEl.value || '0', 10) : 0);
+      const basePendingEl = document.getElementById('pendingInterestDisplay') || document.getElementById('pending_interest') || null;
+      let basePending = 0;
+      if (basePendingEl) basePending = parseNumFrom(basePendingEl);
+      const simulated = basePending + (daily * days);
+      f.simulatedSummaryValueEl.textContent = formatMoney(simulated);
+    }
 
-    // 🔥 IMPORTANT: Re-bind camera buttons for the newly added form!
-    window.bindCameraButtons();
+    // update right-panel sim interest box (if present)
+    if (f.simInterestPanelEl) {
+      const days = (f.simDaysEl ? parseInt(f.simDaysEl.value || '0', 10) : 0);
+      const simInterest = daily * days;
+      f.simInterestPanelEl.textContent = formatMoney(simInterest);
+    }
 
+    // update daily interest label (if shown)
+    if (f.dailyInterestLabelEl) f.dailyInterestLabelEl.textContent = Number(daily).toFixed(2);
+  }
+
+  // attach event listeners safely
+  function attachListeners() {
+    const f = findFieldCandidates();
+
+    // on input change for price, grams or rate
+    ['priceEl', 'gramsEl', 'rateEl'].forEach(key => {
+      const el = f[key];
+      if (!el) return;
+      el.addEventListener('input', computeAndRender);
+      el.addEventListener('change', computeAndRender);
     });
 
-
-
-    /* REMOVE BUTTON LOGIC */
-    function refreshRemoveButtons() {
-        document.querySelectorAll(".remove-doc").forEach(btn => {
-            btn.onclick = function () {
-                let card = btn.closest(".doc-item");
-                let deleteFlag = card.querySelector("input[type='checkbox']");
-                deleteFlag.checked = true;
-                card.style.display = "none";
-            };
-        });
+    // if simDays exists, update sim on change
+    if (f.simDaysEl) {
+      f.simDaysEl.addEventListener('input', computeAndRender);
+      f.simDaysEl.addEventListener('change', computeAndRender);
     }
-    refreshRemoveButtons();
 
+    // also recompute if DOM content loaded or user tabs away to ensure correct initial render
+    window.addEventListener('load', computeAndRender);
+    document.addEventListener('DOMContentLoaded', computeAndRender);
+  }
 
-    /* OTHER DOCUMENT FIELD SHOW/HIDE */
-    function refreshOtherFields() {
-        document.querySelectorAll("select.doc-type-select").forEach(select => {
-            select.onchange = function () {
-                let card = select.closest(".doc-item");
-                let otherField = card.querySelector(".other-doc-field");
-                otherField.style.display = (select.value === "__other__") ? "block" : "none";
-            };
-            select.onchange(); // apply on load
-        });
-    }
-    refreshOtherFields();
-
-});
+  // Run
+  attachListeners();
+  // initial compute (in case DOMContentLoaded already fired)
+  setTimeout(computeAndRender, 120);
+})();
 </script>
-{% include 'gold_loan/camera.html' %}
-<script src="{% static 'js/camera.js' %}"></script>
-
 
 {% endblock %}

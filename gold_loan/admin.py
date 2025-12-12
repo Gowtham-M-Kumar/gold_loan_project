@@ -1,24 +1,12 @@
 from django.contrib import admin
-
 from .models import (
-    AppAccess,
-    Customer,
-    CustomerDocument,
-    Loan,
-    LoanAmountLog,
-    LoanClosure,
-    LoanClosureDocument,
-    LoanDocument,
-    LoanGoldItem,
-    LoanGoldItemImage,
-    LoanPayment,
-    OTPRequest,
+    AppAccess, Customer, CustomerDocument, Loan, LoanAmountLog, LoanClosure,
+    LoanClosureDocument, LoanDocument, LoanGoldItem, LoanGoldItemImage,
+    LoanPayment, OTPRequest, GoldRate, Notification
 )
 
 
-# ================================
-# INLINE MODELS
-# ================================
+
 class CustomerDocumentInline(admin.TabularInline):
     model = CustomerDocument
     extra = 0
@@ -40,6 +28,7 @@ class LoanGoldItemImageInline(admin.TabularInline):
 class LoanGoldItemInline(admin.TabularInline):
     model = LoanGoldItem
     extra = 0
+    show_change_link = True   
 
 
 class LoanPaymentInline(admin.TabularInline):
@@ -54,9 +43,10 @@ class LoanClosureDocumentInline(admin.TabularInline):
     readonly_fields = ("created_at",)
 
 
-# ================================
-# CUSTOMER ADMIN
-# ================================
+# -------------------------
+# ADMIN MODELS
+# -------------------------
+
 @admin.register(Customer)
 class CustomerAdmin(admin.ModelAdmin):
     list_display = ("name", "mobile_number", "aadhaar_number", "created_at")
@@ -65,18 +55,18 @@ class CustomerAdmin(admin.ModelAdmin):
     inlines = [CustomerDocumentInline]
 
 
-# ================================
-# LOAN ADMIN
-# ================================
+@admin.register(CustomerDocument)
+class CustomerDocumentAdmin(admin.ModelAdmin):
+    list_display = ("customer", "document_type", "file", "created_at")
+    list_filter = ("document_type", "created_at")
+    search_fields = ("customer__name", "document_type")
+
+
 @admin.register(Loan)
 class LoanAdmin(admin.ModelAdmin):
     list_display = (
-        "loan_number",
-        "customer",
-        "total_loan_amount",
-        "pending_interest",
-        "status",
-        "created_at",
+        "loan_number", "customer", "total_loan_amount",
+        "pending_interest", "status", "created_at",
     )
     search_fields = ("loan_number", "customer__name", "customer__mobile_number")
     list_filter = ("status", "created_at")
@@ -90,7 +80,6 @@ class LoanAdmin(admin.ModelAdmin):
         "updated_at",
     )
 
-    # FIX: Removed LoanClosureDocumentInline (invalid for Loan)
     inlines = [
         LoanDocumentInline,
         LoanGoldItemInline,
@@ -98,28 +87,18 @@ class LoanAdmin(admin.ModelAdmin):
     ]
 
 
-# ================================
-# LOAN PAYMENT ADMIN
-# ================================
 @admin.register(LoanPayment)
 class LoanPaymentAdmin(admin.ModelAdmin):
     list_display = (
-        "loan",
-        "payment_date",
-        "amount",
-        "interest_component",
-        "principal_component",
-        "medium",
-        "receipt_number",
+        "loan", "payment_date", "amount",
+        "interest_component", "principal_component",
+        "medium", "receipt_number",
     )
     list_filter = ("medium", "payment_date")
     search_fields = ("loan__loan_number", "receipt_number")
     readonly_fields = ("receipt_number", "created_at")
 
 
-# ================================
-# LOAN DOCUMENT ADMIN
-# ================================
 @admin.register(LoanDocument)
 class LoanDocumentAdmin(admin.ModelAdmin):
     list_display = ("loan", "document_type", "created_at")
@@ -127,9 +106,6 @@ class LoanDocumentAdmin(admin.ModelAdmin):
     search_fields = ("loan__loan_number",)
 
 
-# ================================
-# GOLD ITEM + IMAGES ADMIN
-# ================================
 @admin.register(LoanGoldItem)
 class LoanGoldItemAdmin(admin.ModelAdmin):
     list_display = ("loan", "item_name", "carat_value", "grams")
@@ -144,9 +120,6 @@ class LoanGoldItemImageAdmin(admin.ModelAdmin):
     search_fields = ("gold_item__item_name",)
 
 
-# ================================
-# LOAN AMOUNT LOG ADMIN
-# ================================
 @admin.register(LoanAmountLog)
 class LoanAmountLogAdmin(admin.ModelAdmin):
     list_display = ("loan", "log_date", "amount", "medium")
@@ -154,29 +127,20 @@ class LoanAmountLogAdmin(admin.ModelAdmin):
     search_fields = ("loan__loan_number",)
 
 
-# ================================
-# LOAN CLOSURE ADMIN
-# ================================
 @admin.register(LoanClosure)
 class LoanClosureAdmin(admin.ModelAdmin):
     list_display = ("loan", "closed_by", "confirmed", "created_at")
     list_filter = ("confirmed", "created_at")
     search_fields = ("loan__loan_number",)
-    inlines = [LoanClosureDocumentInline]  # ✔ correct inline here
+    inlines = [LoanClosureDocumentInline]
 
 
-# ================================
-# LOAN CLOSURE DOCUMENT ADMIN
-# ================================
 @admin.register(LoanClosureDocument)
 class LoanClosureDocumentAdmin(admin.ModelAdmin):
     list_display = ("closure", "document_type", "created_at")
     search_fields = ("closure__loan__loan_number",)
 
 
-# ================================
-# APP ACCESS ADMIN
-# ================================
 @admin.register(AppAccess)
 class AppAccessAdmin(admin.ModelAdmin):
     list_display = ("user", "app_label")
@@ -184,11 +148,21 @@ class AppAccessAdmin(admin.ModelAdmin):
     search_fields = ("user__username", "app_label")
 
 
-# ================================
-# OTP REQUEST ADMIN
-# ================================
 @admin.register(OTPRequest)
 class OTPRequestAdmin(admin.ModelAdmin):
     list_display = ("user", "purpose", "target_phone", "created_at", "verified_at")
     list_filter = ("purpose", "verified_at")
     search_fields = ("user__username", "target_phone")
+
+
+@admin.register(GoldRate)
+class GoldRateAdmin(admin.ModelAdmin):
+    list_display = ("carat", "rate_per_gram")
+    search_fields = ("carat",)
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ("customer", "loan", "type", "message", "is_read", "created_at")
+    list_filter = ("type", "is_read")
+    search_fields = ("customer__name", "loan__loan_number", "message")

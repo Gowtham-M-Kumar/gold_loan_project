@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="{% static 'css/home.css' %}">
 <link rel="stylesheet" href="{% static 'css/ga-layout.css' %}">
 <script src="https://unpkg.com/feather-icons"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
 {% endblock %}
 
 {% block content %}
@@ -77,12 +79,14 @@
                 <h3 class="calc-subtitle">Choose Carat Value</h3>
 
                 <div class="carat-options">
-                    <div class="carat-btn active" data-carat="18">18</div>
-                    <div class="carat-btn" data-carat="19">19</div>
-                    <div class="carat-btn" data-carat="20">20</div>
-                    <div class="carat-btn" data-carat="21">21</div>
-                    <div class="carat-btn" data-carat="22">22</div>
+                    <div class="carat-btn" data-carat="18">18K</div>
+                    <div class="carat-btn" data-carat="19">19K</div>
+                    <div class="carat-btn" data-carat="20">20K</div>
+                    <div class="carat-btn" data-carat="21">21K</div>
+                    <div class="carat-btn active" data-carat="22">22K</div>
+                    
                 </div>
+
 
                 <div class="calc-result" id="calcResult">
                     0 L | You're eligible for ₹0 based on the gold details you entered.
@@ -92,9 +96,22 @@
             </div>
 
             <div class="gold-calculator-info">
-                <h3 class="calc-title">Live Gold Rate (₹ / gram)</h3>
-                <canvas id="goldChartHome" height="150"></canvas>
+                <h3 class="calc-title">
+                    Live Gold Rate 24K(per gram): 
+                    <span id="liveGoldRate" style="font-weight:700; color:#2563eb;">--</span>
+                </h3>
+
+
+                <div class="gr-chart-container">
+                    <!-- Loader when chart is loading -->
+                    <div id="goldChartLoader" style="text-align:center; padding:10px; color:#888; font-size:14px;">
+                        Fetching live gold rate...
+                    </div>
+
+                    <canvas id="goldChartHome"></canvas>
+                </div>
             </div>
+
 
         </div>
     </div>
@@ -106,17 +123,18 @@
 
 {% block scripts %}
 
-<!-- ⭐ COUNTER ANIMATION SCRIPT -->
+<!-- =========================================
+     🔥 1. STAT COUNTER ANIMATION
+========================================= -->
 <script>
 document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".stat-number").forEach(el => {
         let target = Number(el.dataset.animate);
         let current = 0;
-        let speed = target / 40;  // Adjust for smoothness
+        let speed = target / 40;
 
         function update() {
             current += speed;
-
             if (current >= target) {
                 el.innerText = Number(target).toLocaleString("en-IN");
             } else {
@@ -124,52 +142,193 @@ document.addEventListener("DOMContentLoaded", () => {
                 requestAnimationFrame(update);
             }
         }
-
         update();
     });
 });
 </script>
 
 
-<!-- ⭐ GOLD CALCULATOR SCRIPT -->
 <script>
-let selectedCarat = 22;
+/* ----------------------------------------
+   2) GOLD CALCULATOR (18K–24K SUPPORT)
+---------------------------------------- */
 
+let selectedCarat = 22;   
+let liveRate24K = 0;      
+
+// Fetch LIVE 24K Rate
+async function fetchLiveGoldRate() {
+    try {
+        const res = await fetch("/goldrate/api/live/");
+        const data = await res.json();
+
+        liveRate24K = Number(data.price_1g);
+
+        // Update title
+        const liveEl = document.getElementById("liveGoldRate");
+        if (liveEl) {
+            liveEl.innerText = `₹${liveRate24K}`;
+        }
+
+        calculateValue();
+    } catch (err) {
+        console.log("LIVE RATE ERROR:", err);
+    }
+}
+
+// call once initially + auto-refresh hourly
+fetchLiveGoldRate();
+setInterval(fetchLiveGoldRate, 3600000);
+
+
+// Carat selection UI
 document.querySelectorAll(".carat-btn").forEach(btn => {
     btn.addEventListener("click", function () {
         document.querySelectorAll(".carat-btn").forEach(b => b.classList.remove("active"));
         this.classList.add("active");
-        selectedCarat = this.dataset.carat;
+
+        selectedCarat = Number(this.dataset.carat);
         calculateValue();
     });
 });
 
 document.getElementById("goldWeight").addEventListener("input", calculateValue);
 
-function calculateValue() {
-    let grams = document.getElementById("goldWeight").value;
 
-    if (!grams || grams <= 0) {
-        updateResult(0);
+// MAIN CALCULATION
+function calculateValue() {
+    let grams = Number(document.getElementById("goldWeight").value);
+
+    if (!grams || grams <= 0 || liveRate24K === 0) {
+        updateResult(0, 0);
         return;
     }
 
-    fetch(`/calculate_gold_value/?grams=${grams}&carat=${selectedCarat}`)
-        .then(res => res.json())
-        .then(data => updateResult(data.amount));
+    let purityFactor = selectedCarat / 24;
+    let pricePerGram = liveRate24K * purityFactor;
+
+    let totalValue = pricePerGram * grams;
+
+    updateResult(totalValue, pricePerGram);
 }
 
-function updateResult(amount) {
-    const lakh = (amount / 100000).toFixed(2);
-    const formatted = Math.floor(amount).toLocaleString("en-IN");
+// Update UI
+function updateResult(amount, pricePerGram) {
+    const lakhValue = (amount / 100000).toFixed(2);
+    const formattedTotal = Math.floor(amount).toLocaleString("en-IN");
+    const formattedPerGram = pricePerGram.toFixed(2);
 
     document.getElementById("calcResult").innerHTML =
-        `${lakh} L | You're eligible for ₹${formatted} based on the gold details you entered.`;
+        `${lakhValue} L | You're eligible for ₹${formattedTotal} `
+        + `<br>(₹${formattedPerGram}/g for ${selectedCarat}K)`;
 }
 </script>
 
+
+
+<!-- =========================================
+     🔥 3. GOLD RATE CHART (HOME PAGE)
+========================================= -->
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+
+    const canvas = document.getElementById("goldChartHome");
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+
+    let labelsHome = [];
+    let valuesHome = [];
+
+    const chartHome = new Chart(ctx, {
+        type: "line",
+        data: {
+            labels: labelsHome,
+            datasets: [{
+                label: "Gold Rate (₹/gram)",
+                data: valuesHome,
+                borderColor: "#2563eb",
+                backgroundColor: "rgba(37,99,235,0.15)",
+                borderWidth: 2,
+                tension: 0.35,
+                fill: true
+            }]
+        },
+        options: {
+            plugins: { legend: { display: false }},
+            scales: {
+                x: { ticks: { color: "#444" }},
+                y: { ticks: { color: "#444" }}
+            }
+        }
+    });
+
+    async function updateHomeGoldChart() {
+        try {
+            const res = await fetch("/goldrate/api/live/");
+            const data = await res.json();
+
+            const price = data.price_1g;
+
+            labelsHome.push(new Date().toLocaleTimeString());
+            valuesHome.push(price);
+
+            if (labelsHome.length > 40) {
+                labelsHome.shift();
+                valuesHome.shift();
+            }
+
+            chartHome.update();
+
+            const loader = document.getElementById("goldChartLoader");
+            if (loader) loader.style.display = "none";
+
+            const liveRateEl = document.getElementById("liveGoldRate");
+            if (liveRateEl) liveRateEl.innerText = `₹${price}`;
+
+        } catch (err) {
+            console.log("Chart Update Failed:", err);
+        }
+    }
+
+    updateHomeGoldChart();
+    setInterval(updateHomeGoldChart, 3600000);
+});
+</script>
+
+
+
+<style>
+.gr-chart-container {
+    background: #ffffff;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0px 2px 6px rgba(0,0,0,0.08);
+    margin-top: 10px;
+}
+#goldChartHome {
+    width: 100% !important;
+    height: 220px !important;
+}
+</style>
+
+
+
+
+
 <style>
 .bg-red { background: #dc2626; }
+
+<style>
+.gr-chart-container {
+    background: #ffffff;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0px 2px 6px rgba(0,0,0,0.08);
+    margin-top: 10px;
+}
+</style>
+
 </style>
 
 {% endblock %}

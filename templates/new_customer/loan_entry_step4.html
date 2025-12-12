@@ -18,16 +18,11 @@ const loanId = "{{ loan_id }}";
 <div class="entry-wrapper">
 
     <div class="steps-header">
-        {% if is_existing_customer %}
-            <div class="step-tab">STEP 1<br><span>Product</span></div>
-            <div class="step-tab">STEP 2<br><span>Documents</span></div>
-            <div class="step-tab active">STEP 3<br><span>OTP</span></div>
-        {% else %}
             <div class="step-tab">STEP 1<br><span>Personal</span></div>
             <div class="step-tab">STEP 2<br><span>Product</span></div>
             <div class="step-tab">STEP 3<br><span>Documents</span></div>
             <div class="step-tab active">STEP 4<br><span>OTP</span></div>
-        {% endif %}
+        
     </div>
 
     <div class="entry-card">
@@ -41,16 +36,47 @@ const loanId = "{{ loan_id }}";
             {% endif %}
 
             <div class="form-grid">
+
+                <!-- PHONE NUMBER (READ ONLY) -->
                 <div>
                     <label>Phone Number *</label>
-                    {{ phone_form.phone_number }}
+
+                    <div style="
+                        padding:10px;
+                        border:1px solid #ddd;
+                        border-radius:6px;
+                        background:#f8f8f8;
+                        font-weight:600;
+                        letter-spacing:0.5px;
+                    ">
+                        {{ phone_initial }}
+                    </div>
+
+                    <input type="hidden" name="phone_number" value="{{ phone_initial }}">
+                    <small>This number was entered in Step 1.</small>
                 </div>
 
+                <!-- OTP INPUT FIELD (NEW) -->
                 <div>
                     <label>Enter OTP</label>
-                    <input id="otp_input" type="text" maxlength="4" placeholder="1234">
+                    <input
+                        id="otp_input"
+                        type="text"
+                        maxlength="4"
+                        placeholder="1234"
+                        style="
+                            width:100%;
+                            padding:10px;
+                            border:1px solid #ccc;
+                            border-radius:6px;
+                        "
+                    >
+                    <small>Enter the OTP received.</small>
                 </div>
+
             </div>
+
+
 
             <p id="otp_message" style="margin-top:10px; font-weight:600;"></p>
 
@@ -68,41 +94,61 @@ const loanId = "{{ loan_id }}";
     </div>
 </div>
 
+
 <script>
 let generatedOtp = null;
 
-// Generate random 4-digit OTP
+// Generate random OTP
 function generateOTP() {
     generatedOtp = Math.floor(1000 + Math.random() * 9000);
 }
 
-// Send OTP button
+// SEND OTP
 document.getElementById("sendOtpBtn").addEventListener("click", function () {
+
     generateOTP();
-    document.getElementById("otp_input").value = generatedOtp;  // Auto-fill for demo
-    document.getElementById("otp_message").innerHTML = "OTP generated.";
-    document.getElementById("otp_message").style.color = "green";
-    document.getElementById("verifyOtpBtn").disabled = false;
-});
 
-// Verify OTP button
-document.getElementById("verifyOtpBtn").addEventListener("click", function (e) {
-    const userOtp = document.getElementById("otp_input").value;
-
-    // VALID OTP → allow form submission
-    if (userOtp == generatedOtp) {
-        document.getElementById("otp_message").innerHTML = "OTP Verified! Creating loan…";
-        document.getElementById("otp_message").style.color = "green";
-        return true; // Allow POST to submit form
+    // Autofill OTP input (demo mode)
+    const otpInput = document.getElementById("otp_input");
+    if (otpInput) {
+        otpInput.value = generatedOtp;
     }
 
-    // INVALID OTP → prevent submit
+    const msg = document.getElementById("otp_message");
+    if (msg) {
+        msg.innerHTML = "OTP generated.";
+        msg.style.color = "green";
+    }
+
+    const verifyBtn = document.getElementById("verifyOtpBtn");
+    if (verifyBtn) {
+        verifyBtn.disabled = false;
+    }
+});
+ 
+// VERIFY OTP
+document.getElementById("verifyOtpBtn").addEventListener("click", function (e) {
+    const otpInput = document.getElementById("otp_input");
+
+    if (!otpInput) return;   
+
+    const userOtp = otpInput.value;
+
+    if (userOtp == generatedOtp) {
+        const msg = document.getElementById("otp_message");
+        msg.innerHTML = "OTP Verified! Creating loan…";
+        msg.style.color = "green";
+        return true; // allow form submit
+    }
+
     e.preventDefault();
-    document.getElementById("otp_message").innerHTML = "Invalid OTP.";
-    document.getElementById("otp_message").style.color = "red";
-    return false;
+    const msg = document.getElementById("otp_message");
+    msg.innerHTML = "Invalid OTP.";
+    msg.style.color = "red";
 });
 </script>
+
+
 
 {% include 'gold_loan/camera.html' %}
 <script src="{% static 'js/camera.js' %}"></script>

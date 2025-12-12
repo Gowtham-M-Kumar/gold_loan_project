@@ -1,0 +1,223 @@
+{% extends 'gold_loan/base.html' %}
+{% load static %}
+
+{% block head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/pages.css' %}">
+<link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
+<style>
+.item-row { 
+    border:1px solid #e5e7eb; 
+    padding:12px; 
+    border-radius:8px; 
+    margin-bottom:12px; 
+    background:#fff; 
+}
+.action-buttons a {
+    padding:4px 8px;
+    font-size: 12px;
+}
+.file-input-wrapper {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-bottom:8px;
+}
+</style>
+{% endblock %}
+
+{% block title %}Loan — Step 2 (Product Details){% endblock %}
+
+{% block content %}
+<div class="entry-wrapper">
+
+    <!-- Wizard Steps -->
+    <div class="steps-header">
+        <div class="step-tab">STEP 1<br><span>Personal</span></div>
+        <div class="step-tab active">STEP 2A<br><span>Product</span></div>
+        <div class="step-tab">STEP 2B<br><span>Loan Details</span></div>
+        <div class="step-tab">STEP 3<br><span>Documents</span></div>
+        <div class="step-tab">STEP 4<br><span>OTP</span></div>
+    </div>
+
+    <div class="entry-card">
+
+        <h2 class="step-title">Product Details</h2>
+        <p class="step-desc">Add gold items before moving to loan details.</p>
+
+        <!-- ===================================================== -->
+        <!-- SECTION 1 — ADDED ITEMS LIST -->
+        <!-- ===================================================== -->
+        <div class="card">
+            <h4>Added Items</h4>
+            <div style="margin-bottom:10px;">
+                <strong>Total grams of items:</strong> {{ total_grams }} g
+            </div>
+
+            {% if loan.gold_items.count %}
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    {% for item in loan.gold_items.all %}
+                        <div class="item-row">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <div>
+                                    <strong>{{ item.item_name }} ({{ item.carat_value }}K)</strong>
+                                    <div>Grams: {{ item.grams }} g</div>
+                                    {% if item.description %}
+                                        <div>Description: {{ item.description }}</div>
+                                    {% endif %}
+                                </div>
+
+                                <div class="action-buttons">
+                                    <a href="{% url 'gold_loan:delete_gold_item' item.id %}"
+                                       class="btn btn-sm btn-outline-danger"
+                                       onclick="return confirm('Are you sure you want to delete this item?');">
+                                        Delete
+                                    </a>
+                                </div>
+                            </div>
+
+                            {% if item.images.count %}
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                                    {% for img in item.images.all %}
+                                        <img src="{{ img.image.url }}"
+                                             style="width:80px;height:80px;border-radius:8px;object-fit:cover;">
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+
+            {% else %}
+                <p class="text-muted">No items added yet.</p>
+            {% endif %}
+        </div>
+
+        <!-- ===================================================== -->
+        <!-- SECTION 2 — ADD ITEM FORM -->
+        <!-- ===================================================== -->
+
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+
+            <div class="card" style="margin-top:20px;">
+                <h4>Add New Gold Item (Minimum 2 images required)</h4>
+
+                {% if gold_item_form.non_field_errors %}
+                    <div class="alert alert-danger">{{ gold_item_form.non_field_errors }}</div>
+                {% endif %}
+
+                <div class="item-row">
+
+                    <div class="required-field">
+                        {{ gold_item_form.item_name.label_tag }} 
+                        {{ gold_item_form.item_name }}
+                    </div>
+
+                    <div class="required-field">
+                        {{ gold_item_form.carat_value.label_tag }} 
+                        {{ gold_item_form.carat_value }}
+                    </div>
+
+                    <div class="required-field">
+                        {{ gold_item_form.grams.label_tag }} 
+                        {{ gold_item_form.grams }}
+                    </div>
+
+                    <div>
+                        {{ gold_item_form.description.label_tag }} 
+                        {{ gold_item_form.description }}
+                    </div>
+
+                    <hr>
+
+                    <!-- IMAGE 1 -->
+                    <label class="required-field">Image 1 *</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_1 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_1.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
+                    <!-- IMAGE 2 -->
+                    <label class="required-field">Image 2 *</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_2 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_2.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
+                    <!-- IMAGE 3 -->
+                    <label>Image 3</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_3 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_3.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
+                    <!-- IMAGE 4 -->
+                    <label>Image 4</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_4 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_4.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- BUTTONS -->
+            <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:12px;">
+                <button type="submit" name="action" value="add_more" class="btn btn-outline">
+                    Save & Add Another Item
+                </button>
+
+                <button type="submit" name="action" value="proceed_next" class="btn btn-primary" id="proceedBtn">
+                    Proceed → Loan Details
+                </button>
+            </div>
+
+        </form>
+
+    </div>
+</div> 
+
+
+<!-- ===================================================== -->
+<!-- VALIDATION SCRIPT -->
+<!-- ===================================================== -->
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    const proceedBtn = document.querySelector('button[value="proceed_next"]');
+
+    proceedBtn.addEventListener("click", function (e) {
+
+        const itemCount = {{ loan.gold_items.count }};
+        
+        const name = document.querySelector('[name="item_name"]').value.trim();
+        const grams = document.querySelector('[name="grams"]').value.trim();
+        const img1 = document.querySelector('[name="image_1"]').value.trim();
+        const img2 = document.querySelector('[name="image_2"]').value.trim();
+
+        if (itemCount === 0 && (!name || !grams || !img1 || !img2)) {
+            e.preventDefault();
+            alert("Please add at least one complete product before continuing.");
+        }
+    });
+
+});
+</script>
+
+{% include 'gold_loan/camera.html' %}
+<script src="{% static 'js/camera.js' %}"></script>
+
+{% endblock %}

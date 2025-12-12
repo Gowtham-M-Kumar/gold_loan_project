@@ -66,9 +66,7 @@ h2 {
 
 <h2>Notifications</h2>
 
-<!-- ===================== -->
-<!-- Recent Payments       -->
-<!-- ===================== -->
+
 <div class="notif-section-title">Recent Payments</div>
 
 {% with payment_list=notifications|dictsort:"created_at" %}
@@ -89,9 +87,7 @@ h2 {
 {% endif %}
 {% endwith %}
 
-<!-- ===================== -->
-<!-- New Loans             -->
-<!-- ===================== -->
+
 <div class="notif-section-title">New Loans</div>
 
 {% for n in notifications %}
@@ -108,9 +104,7 @@ h2 {
 <p class="empty-text">No new loans.</p>
 {% endfor %}
 
-<!-- ===================== -->
-<!-- Overdue Loans         -->
-<!-- ===================== -->
+
 <div class="notif-section-title">Overdue Loans</div>
 
 {% for n in notifications %}

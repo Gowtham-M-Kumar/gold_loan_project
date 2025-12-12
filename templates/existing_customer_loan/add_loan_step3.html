@@ -5,81 +5,245 @@
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'css/pages.css' %}">
 <link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
+
+<style>
+    .file-input-wrapper {
+        display:flex;
+        align-items:center;
+        gap:10px;
+        border:1px solid #ddd;
+        padding:10px;
+        border-radius:8px;
+        background:#fff;
+    }
+    .doc-item {
+        background:#fff;
+        padding:16px;
+        border-radius:10px;
+        border:1px solid #e5e7eb;
+        margin-bottom:14px;
+    }
+    .remove-doc {
+        color:#b91c1c;
+    }
+</style>
 {% endblock %}
 
-{% block title %}Loan — Step 3 (OTP Verification){% endblock %}
+{% block title %}Loan — Step 3 (Documents){% endblock %}
 
 {% block content %}
 
 <div class="entry-wrapper">
 
+    <!-- STEPS -->
     <div class="steps-header">
         <div class="step-tab">STEP 1<br><span>Product</span></div>
-        <div class="step-tab">STEP 2<br><span>Documents</span></div>
-        <div class="step-tab active">STEP 3<br><span>OTP</span></div>
+        <div class="step-tab">STEP 2<br><span>Loan Details</span></div>
+        <div class="step-tab active">STEP 3<br><span>Documents</span></div>
+        <div class="step-tab">STEP 4<br><span>OTP</span></div>
     </div>
 
     <div class="entry-card">
 
-        <h2 class="step-title">Verify with OTP</h2>
-        <p class="step-desc">Enter the OTP sent to the customer’s mobile number.</p>
+        <h2 class="step-title">Upload Documents</h2>
+        <p class="step-desc">Upload documents required for this loan.</p>
 
-        <form method="post">
+        <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
 
-            <div class="form-grid">
-                <div>
-                    <label>Phone Number *</label>
-                    {{ phone_form.phone_number }}
-                </div>
+            {{ document_formset.management_form }}
 
-                <div>
-                    <label>Enter OTP</label>
-                    <input id="otp_input" type="text" maxlength="4" placeholder="1234" class="form-control">
+            <div id="documentList">
+                {% for form in document_formset %}
+                <div class="doc-item">
+
+                    {{ form.non_field_errors }}
+
+                    <!-- DOCUMENT TYPE -->
+                    <label>Document Type *</label>
+                    {{ form.document_type }}
+
+                    <!-- OTHER DOCUMENT NAME -->
+                    <div class="other-doc-field" {% if form.document_type.value != "__other__" %}style="display:none;"{% endif %}>
+                        <label>Enter Document Name *</label>
+                        {{ form.other_document_name }}
+                    </div>
+
+                    <!-- FILE INPUT -->
+                    <label style="margin-top:8px;">Upload Document *</label>
+                    <div class="file-input-wrapper">
+                        {{ form.file }}
+
+                        <!-- CAMERA BUTTON — FIXED -->
+                        <button type="button"
+                                class="btn outline open-camera"
+                                data-target="{{ form.file.auto_id }}"
+>
+                            Use Camera
+                        </button>
+
+                        <!-- REMOVE BUTTON -->
+                        <button type="button" class="btn outline remove-doc" style="margin-left:8px;">Remove</button>
+                    </div>
+
                 </div>
+                {% endfor %}
             </div>
 
-            <p id="otp_message" style="margin-top:10px; font-weight:600;"></p>
+            <!-- ADD MORE -->
+            <button type="button" id="addMoreDocs" class="btn outline" style="margin-top:10px;">
+                + Add More Document
+            </button>
 
-            <div style="margin-top:20px; display:flex; justify-content:flex-end; gap:12px;">
-                <a href="{% url 'gold_loan:add_loan_step2' customer.id %}" class="btn btn-secondary">Back</a>
-                <button type="button" id="sendOtpBtn" class="btn outline">Send OTP</button>
-                <button type="submit" id="verifyOtpBtn" class="btn btn-primary" disabled>Verify & Submit Loan</button>
+            <!-- FOOTER -->
+            <div class="footer-nav" style="margin-top:20px;">
+                <a href="{% url 'gold_loan:add_loan_step2' customer.id %}" class="btn outline">← Back</a>
+                <button type="submit" class="btn">Continue →</button>
             </div>
 
         </form>
+
     </div>
 </div>
 
+
+
 <script>
-let generatedOtp = null;
+document.addEventListener("DOMContentLoaded", () => {
 
-function generateOTP() {
-    generatedOtp = Math.floor(1000 + Math.random() * 9000);
-}
+  const list = document.getElementById("documentList");
+  const addBtn = document.getElementById("addMoreDocs");
+  const totalForms = document.getElementById("id_documents-TOTAL_FORMS");
 
-document.getElementById("sendOtpBtn").addEventListener("click", function () {
-    generateOTP();
-    document.getElementById("otp_input").value = generatedOtp;
-    document.getElementById("otp_message").innerHTML = "OTP generated.";
-    document.getElementById("otp_message").style.color = "green";
-    document.getElementById("verifyOtpBtn").disabled = false;
-});
+  /* ---------------------------
+     BIND CAMERA BUTTONS
+  ----------------------------*/
+  function bindCameraButtons() {
+    document.querySelectorAll(".open-camera").forEach(btn => {
+      if (btn.dataset.bound === "1") return;
 
-document.getElementById("verifyOtpBtn").addEventListener("click", function (e) {
-    const userOtp = document.getElementById("otp_input").value;
+      btn.dataset.bound = "1";
 
-    if (userOtp == generatedOtp) {
-        document.getElementById("otp_message").innerHTML = "OTP Verified! Creating loan…";
-        document.getElementById("otp_message").style.color = "green";
-    } else {
-        e.preventDefault();
-        document.getElementById("otp_message").innerHTML = "Invalid OTP.";
-        document.getElementById("otp_message").style.color = "red";
-    }
+      btn.addEventListener("click", () => {
+        const inputId = btn.dataset.target;
+        const input = document.getElementById(inputId);
+
+        if (!input) {
+          alert("File input not found for camera!");
+          return;
+        }
+
+        // Let your REAL camera.js handle the modal capture
+        window.openCameraForInput(inputId);
+      });
+    });
+  }
+
+  /* ---------------------------
+     REMOVE DOCUMENT
+  ----------------------------*/
+  function bindRemoveButtons() {
+    document.querySelectorAll(".remove-doc").forEach(btn => {
+      btn.onclick = () => {
+
+        const items = list.querySelectorAll(".doc-item");
+
+        if (items.length === 1) {
+          alert("At least 1 document is required.");
+          return;
+        }
+
+        const item = btn.closest(".doc-item");
+        const del = item.querySelector("input[type='checkbox'][name*='DELETE']");
+
+        if (del) del.checked = true;
+
+        item.style.display = "none";
+
+        reindexForms();
+      };
+    });
+  }
+
+  /* ---------------------------
+     RE-INDEX FORMS
+  ----------------------------*/
+  function reindexForms() {
+    const items = list.querySelectorAll(".doc-item");
+    let idx = 0;
+
+    items.forEach(item => {
+      if (item.style.display === "none") return;
+
+      item.querySelectorAll("[name]").forEach(el => {
+        el.name = el.name.replace(/documents-\d+-/, `documents-${idx}-`);
+      });
+
+      item.querySelectorAll("[id]").forEach(el => {
+        el.id = el.id.replace(/documents-\d+-/, `documents-${idx}-`);
+      });
+
+      item.querySelectorAll("[for]").forEach(el => {
+        el.htmlFor = el.htmlFor.replace(/documents-\d+-/, `documents-${idx}-`);
+      });
+
+      // Fix camera target ID
+      const fileInput = item.querySelector("input[type='file']");
+      const camBtn = item.querySelector(".open-camera");
+      if (fileInput && camBtn) {
+        camBtn.dataset.target = fileInput.id;
+      }
+
+      idx++;
+    });
+
+    totalForms.value = idx;
+    bindCameraButtons();
+    bindRemoveButtons();
+  }
+
+  /* ---------------------------
+     ADD DOCUMENT
+  ----------------------------*/
+  addBtn.addEventListener("click", () => {
+
+    const first = list.querySelector(".doc-item");
+    const clone = first.cloneNode(true);
+
+    clone.style.display = "block";
+
+    // Clear inputs
+    clone.querySelectorAll("input, select").forEach(el => {
+      if (el.type === "file") {
+        const fresh = document.createElement("input");
+        fresh.type = "file";
+        fresh.name = el.name;
+        fresh.className = el.className;
+        el.parentNode.replaceChild(fresh, el);
+      }
+      else if (el.type === "checkbox") {
+        el.checked = false;
+      }
+      else {
+        el.value = "";
+      }
+    });
+
+    list.appendChild(clone);
+
+    reindexForms();
+  });
+
+  /* INIT */
+  reindexForms();
 });
 </script>
+
+
+
+
 {% include 'gold_loan/camera.html' %}
 <script src="{% static 'js/camera.js' %}"></script>
+
 
 {% endblock %}

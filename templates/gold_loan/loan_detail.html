@@ -20,19 +20,11 @@
 {% endif %}
 
 
-<!-- ============================== -->
-<!-- MAIN LAYOUT GRID               -->
-<!-- ============================== -->
+
 <div class="loan-detail-grid">
 
-    <!-- ============================== -->
-    <!-- LEFT COLUMN                    -->
-    <!-- ============================== -->
+    
     <div>
-
-        <!-- -------------------------- -->
-        <!-- Loan Summary Card          -->
-        <!-- -------------------------- -->
         <div class="ga-card">
             <div class="loan-top-bar">
 
@@ -41,14 +33,38 @@
                     <div class="loan-subtitle">Lot {{ loan.lot_no }} · {{ loan.customer.name }}</div>
                 </div>
 
-                <div style="display:flex; gap:10px;">
-                    <a class="btn-ghost" href="{% url 'gold_loan:loan_payment' loan.id %}">Payments</a>
-                    <a class="btn-ghost" href="{% url 'gold_loan:loan_edit' loan.id %}">Edit</a>
-                    <form method="post" action="{% url 'gold_loan:loan_close' loan.id %}">
-                        {% csrf_token %}
-                        <button class="btn-primary" type="submit">Close Loan</button>
-                    </form>
-                </div>
+                <div class="action-btn-group">
+
+    <!-- Payments -->
+    <a href="{% url 'gold_loan:loan_payment' loan.id %}" 
+       class="action-btn btn-payments">
+        Payments
+    </a>
+
+    <!-- Edit -->
+    <a href="{% url 'gold_loan:loan_edit' loan.id %}"
+       class="action-btn btn-edit">
+        Edit
+    </a>
+
+    <!-- Close Loan -->
+    <form method="post" action="{% url 'gold_loan:loan_close' loan.id %}">
+        {% csrf_token %}
+        <button type="submit" class="action-btn btn-close">
+            Close Loan
+        </button>
+    </form>
+
+    <!-- Extend Loan -->
+    <form method="post" action="{% url 'gold_loan:loan_extend' loan.id %}" id="extendForm{{ loan.id }}">
+        {% csrf_token %}
+        <button type="button" class="action-btn btn-extend"
+                onclick="confirmExtendLoan({{ loan.id }})">
+            Extend Loan
+        </button>
+    </form>
+
+</div>
 
             </div>
 
@@ -79,9 +95,6 @@
         </div>
 
 
-        <!-- -------------------------- -->
-        <!-- Payment Log                -->
-        <!-- -------------------------- -->
         <div class="ga-card">
             <h4>Payment Log</h4>
             <table class="table-compact">
@@ -128,10 +141,6 @@
             </table>
         </div>
 
-
-        <!-- -------------------------- -->
-        <!-- Uploaded Documents (NOW INSIDE LEFT COLUMN) -->
-        <!-- -------------------------- -->
         <div class="ga-card">
             <h4>Uploaded Documents</h4>
 
@@ -166,9 +175,7 @@
     </div>
 
 
-    <!-- ============================== -->
-    <!-- RIGHT SIDEBAR COLUMN           -->
-    <!-- ============================== -->
+
     <aside>
 
         <!-- Customer Card -->
@@ -218,9 +225,7 @@
 
 <script>
 
-  /* ======================================
-   JS: Payment Receipt Print Function
-   ====================================== */
+
 
 function printReceipt(customerName, loanNumber, date, amount, medium) {
 
@@ -291,6 +296,34 @@ function printReceipt(customerName, loanNumber, date, amount, medium) {
         printWindow.print();
     };
 }
+
+
+function confirmExtendLoan(loanId) {
+    if (confirm("Are you sure you want to EXTEND this loan?\n\nThis will permanently close the current loan and start a new loan request.")) {
+
+        // Create a hidden form and submit POST
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = `/loan/${loanId}/extend/`;
+
+        const csrf = document.createElement("input");
+        csrf.type = "hidden";
+        csrf.name = "csrfmiddlewaretoken";
+        csrf.value = "{{ csrf_token }}";
+        form.appendChild(csrf);
+
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+
+function confirmExtendLoan(loanId) {
+    if (confirm("Are you sure you want to EXTEND this loan?\n\nThis will permanently close the current loan and start a new loan request.")) {
+        document.getElementById("extendForm" + loanId).submit();
+    }
+}
+
+
 </script>
 
 {% endblock %}

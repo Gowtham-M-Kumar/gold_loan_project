@@ -264,3 +264,36 @@
 .print-btn:hover {
     background: #145cbc;
 }
+
+
+
+.action-btn {
+    padding: 10px 13px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    border: none;
+    cursor: pointer;
+    color: white !important;
+    display: inline-block;
+    text-decoration: none;
+}
+
+/* Individual Button Colors */
+.btn-payments { background: #3B82F6; }    /* Blue */
+.btn-edit { background: #6B7280; }        /* Gray */
+.btn-close { background: #DC2626; }       /* Red */
+.btn-extend { background: #DC2626; }      /* Red */
+
+/* Hover Effects */
+.action-btn:hover {
+    opacity: 0.9;
+    transform: translateY(-1px);
+    transition: 0.2s ease;
+}
+
+/* Button Container */
+.action-btn-group {
+    display: flex;
+    gap: 10px;
+}

@@ -4,230 +4,521 @@
 {% block head %}
 <link rel="stylesheet" href="{% static 'css/pages.css' %}">
 <style>
+  .payment-shell {
+      background: #fff;
+      padding: 20px;
+      border-radius: 14px;
+      margin-top: 25px;
+  }
 
-    .payment-card {
-        background: #fff;
-        padding: 25px;
-        border-radius: 14px;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-        max-width: 750px;
-        margin: auto;
-        margin-top: 30px;
-    }
+  .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+  }
 
-    .summary-title {
-        font-size: 20px;
-        font-weight: 700;
-        margin-bottom: 15px;
-    }
+  .tab {
+      padding: 8px 18px;
+      border-radius: 8px;
+      background: #eef2ff;
+      cursor: pointer;
+      font-weight: 600;
+  }
 
-    .summary-row {
-        display: flex;
-        justify-content: space-between;
-        padding: 10px 0;
-        border-bottom: 1px dashed #eee;
-        font-size: 15px;
-    }
+  .tab.active {
+      background: #1a73e8;
+      color: white;
+  }
 
-    .value {
-        font-weight: 600;
-    }
+  .tab-panel {
+      margin-top: 10px;
+  }
 
-    .toggle-details {
-        margin-top: 15px;
-        background: #f1f5fb;
-        padding: 10px;
-        border-radius: 8px;
-        cursor: pointer;
-        text-align: center;
-        font-weight: 600;
-        transition: 0.2s ease;
-    }
+  /* Summary layout */
+  .summary-grid {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+  }
 
-    .toggle-details:hover {
-        background: #e6eefc;
-    }
+  .summary-grid > div:first-child {
+      flex: 1;
+  }
 
-    .details-box {
-        display: none;
-        background: #f9fbfe;
-        padding: 15px;
-        border-radius: 10px;
-        margin-top: 10px;
-        border: 1px solid #e4e9f2;
-    }
+  .summary-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px dashed #eee;
+      font-size: 15px;
+  }
 
-    .details-heading {
-        margin-top: 12px;
-        font-weight: 700;
-    }
+  .summary-title {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 10px;
+  }
 
-    .input-box label {
-        font-weight: 600;
-        margin-bottom: 8px;
-        display: block;
-    }
+  .panel {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+  }
 
-    .input-box input, select, textarea {
-        width: 100%;
-        padding: 12px;
-        border: 1px solid #ccc;
-        border-radius: 8px;
-        margin-bottom: 12px;
-        font-size: 15px;
-    }
+  /* Right side sections */
+  .summary-sidepanels {
+      width: 260px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+  }
 
-    .pay-btn {
-        width: 100%;
-        background: #1a73e8;
-        color: white;
-        padding: 14px;
-        border: none;
-        border-radius: 10px;
-        font-size: 16px;
-        margin-top: 10px;
-        cursor: pointer;
-    }
+  .small-muted {
+      font-size: 13px;
+      color: #6b7280;
+  }
 
-    .pay-btn:hover {
-        background: #0f5fc4;
-    }
+  .result-box {
+      background: #f3f4f6;
+      padding: 10px;
+      border-radius: 6px;
+      font-weight: bold;
+      font-size: 15px;
+  }
 
-    .info-box {
-        background: #f3f9ff;
-        padding: 12px;
-        border-radius: 8px;
-        border-left: 4px solid #1a73e8;
-        margin-top: 10px;
-    }
+  /* Details toggle */
+  .toggle-details {
+      margin-top: 15px;
+      padding: 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      text-align: center;
+      cursor: pointer;
+      font-weight: 600;
+      background: #f9fafb;
+  }
 
+  #detailsPanel {
+      display: none;
+      margin-top: 12px;
+      padding: 14px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #f9fafb;
+  }
+
+  /* Payment section */
+  .input-row { 
+      display: flex; 
+      gap: 12px; 
+      margin-bottom: 12px;
+  }
+
+  .col { flex: 1; }
+  .col.sm { width: 140px; }
+
+  input, select {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+  }
+
+  .pay-actions {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 10px;
+  }
 </style>
 {% endblock %}
 
+{% block title %}Loan Payment — {{ loan.loan_number }}{% endblock %}
 
 {% block content %}
+<div class="container-centered">
+  <div class="payment-shell">
 
-<!-- Django messages → passed to base.html to trigger popup -->
-{% if messages %}
-<ul class="messages" style="display:none;">
-    {% for message in messages %}
-        <li class="django-message">{{ message }}</li>
-    {% endfor %}
-</ul>
-{% endif %}
-
-
-<div class="payment-card">
-    <div class="summary-title">Loan Payment</div>
-
-    <!-- BASIC SUMMARY -->
-    <div class="summary-row">
-        <span>Customer</span>
-        <span class="value">{{ loan.customer.name }}</span>
+    <!-- Tabs -->
+    <div class="tabs">
+      <div class="tab active" data-tab="summaryTab">Summary</div>
+      <div class="tab" data-tab="interestSimTab">Interest Simulation</div>
+      <div class="tab" data-tab="emiSimTab">EMI Simulation</div>
+      <div class="tab" data-tab="forecastTab">Forecast Interest</div>
+      <div class="tab" data-tab="paymentTab">Payment</div>
     </div>
 
-    <div class="summary-row">
-        <span>Original Principal</span>
-        <span class="value">₹ {{ original_principal }}</span>
-    </div>
+    <!-- ================= SUMMARY ================= -->
+    <div id="summaryTab" class="tab-panel">
 
-    <div class="summary-row">
-        <span>Principal Remaining</span>
-        <span class="value">₹ {{ remaining_principal }}</span>
-    </div>
+      <div class="summary-title">Loan Payment</div>
 
-    <div class="summary-row">
-        <span>Interest Till Today</span>
-        <span class="value">₹ {{ pending_interest }}</span>
-    </div>
+      <div class="summary-grid">
 
-    <div class="summary-row">
-        <span>Daily Interest</span>
-        <span class="value">₹ {{ daily_interest }}</span>
-    </div>
+        <!-- LEFT SIDE SUMMARY -->
+        <div>
+          <div class="summary-row"><span>Customer</span><span>{{ loan.customer.name }}</span></div>
+          <div class="summary-row"><span>Original Principal</span><span>₹ {{ original_principal }}</span></div>
+          <div class="summary-row"><span>Principal Remaining</span><span>₹ {{ remaining_principal }}</span></div>
+          <div class="summary-row"><span>Interest Till Today</span><span>₹ {{ pending_interest }}</span></div>
+          <div class="summary-row"><span>Interest Till Date (Simulated)</span><span id="simulatedSummaryValue">₹ 0.00</span></div>
+          <div class="summary-row"><span>Daily Interest</span><span>₹ {{ daily_interest }}</span></div>
 
-    <div class="details-heading">Totals</div>
+          <div class="summary-row"><strong>Totals</strong><span></span></div>
 
-    <div class="summary-row">
-        <span>Total Closing Amount</span>
-        <span class="value">₹ {{ closing_amount }}</span>
-    </div>
-
-    <div class="summary-row">
-        <span>Total Paid Till Now</span>
-        <span class="value">₹ {{ total_paid }}</span>
-    </div>
-
-    <!-- DETAILS TOGGLE -->
-    <div class="toggle-details" onclick="toggleDetails()">View Detailed Breakdown ▼</div>
-
-    <!-- DETAILS BOX -->
-    <div class="details-box" id="detailsBox">
-
-        <div class="details-heading">Interest Breakdown</div>
-        <div class="summary-row"><span>Total Interest Accrued</span><span class="value">₹ {{ total_interest_accrued }}</span></div>
-        <div class="summary-row"><span>Interest Rate</span><span class="value">{{ interest_rate }}%</span></div>
-        <div class="summary-row"><span>Interest Paid</span><span class="value">₹ {{ total_interest_paid }}</span></div>
-        <div class="summary-row"><span>Interest Pending</span><span class="value">₹ {{ pending_interest }}</span></div>
-
-        <div class="details-heading">Principal Breakdown</div>
-        <div class="summary-row"><span>Original Principal</span><span class="value">₹ {{ original_principal }}</span></div>
-        <div class="summary-row"><span>Principal Paid</span><span class="value">₹ {{ total_principal_paid }}</span></div>
-        <div class="summary-row"><span>Principal Remaining</span><span class="value">₹ {{ remaining_principal }}</span></div>
-
-    </div>
-
-    <hr style="margin: 20px 0;">
-
-
-    <!-- PAYMENT FORM -->
-    <form method="POST">
-        {% csrf_token %}
-
-        <div class="input-box">
-            <label>Enter Payment Amount (₹)</label>
-            <input type="number" step="0.01" name="payment_amount" id="payment_amount" placeholder="Enter amount" required>
+          <div class="summary-row"><span>Total Closing Amount</span><span>₹ {{ closing_amount }}</span></div>
+          <div class="summary-row"><span>Total Paid Till Now</span><span>₹ {{ total_paid }}</span></div>
         </div>
 
-        <div class="input-box">
-            <label>Payment Medium</label>
-            <select name="medium">
+        <!-- RIGHT SIDE PANELS -->
+        <div class="summary-sidepanels">
+
+          <!-- Simulate Interest -->
+          <div class="panel">
+            <div class="small-muted">Simulate Interest</div>
+
+            <label>Enter Days</label>
+            <input type="number" id="simDays" min="0" value="0">
+
+            <label>Simulated Interest</label>
+            <div class="result-box" id="simInterestPanel">₹ 0.00</div>
+          </div>
+
+          <!-- Interest Stats -->
+          <div class="panel">
+            <div class="small-muted">Interest Rate</div>
+            <div class="result-box">{{ interest_rate }} %</div>
+
+            <hr>
+
+            <div class="small-muted">Total interest accrued</div>
+            <div class="result-box">₹ {{ total_interest_accrued }}</div>
+
+            <div class="small-muted" style="margin-top:8px;">Interest paid</div>
+            <div class="result-box">₹ {{ total_interest_paid }}</div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- DETAILS BELOW EVERYTHING -->
+      <div class="toggle-details" id="toggleDetailsBtn">View Detailed Breakdown ▼</div>
+
+      <div id="detailsPanel">
+        <strong>Interest Breakdown</strong>
+        <div class="small-muted">Interest rate: {{ interest_rate }}%</div>
+        <div class="small-muted">Total interest accrued: ₹ {{ total_interest_accrued }}</div>
+        <div class="small-muted">Pending interest: ₹ {{ pending_interest }}</div>
+
+        <hr>
+
+        <strong>Principal Breakdown</strong>
+        <div class="small-muted">Original principal: ₹ {{ original_principal }}</div>
+        <div class="small-muted">Principal remaining: ₹ {{ remaining_principal }}</div>
+      </div>
+
+    </div>
+
+    <!-- ================= INTEREST SIMULATION TAB ================= -->
+    <div id="interestSimTab" class="tab-panel" style="display:none;">
+      <div class="panel">
+        <h4>Interest Simulation</h4>
+        <div class="input-row">
+          <div class="col sm">
+            <label>Days</label>
+            <input type="number" id="sim_days" min="0" value="30">
+          </div>
+          <div class="col">
+            <label>Simulated Interest</label>
+            <div class="result-box" id="sim_interest">₹ 0.00</div>
+            <div class="small-muted">Daily interest used: ₹ <span id="dailyInterestLabel">{{ daily_interest }}</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= EMI SIMULATION ================= -->
+    <div id="emiSimTab" class="tab-panel" style="display:none;">
+      <div class="panel">
+        <h4>EMI Simulation</h4>
+
+        <div class="input-row">
+          <div class="col"><label>Principal (₹)</label><input type="number" id="emi_principal" value="{{ remaining_principal }}"></div>
+          <div class="col"><label>Annual Interest Rate (%)</label><input type="number" id="emi_rate" value="{{ interest_rate }}"></div>
+          <div class="col sm"><label>Months</label><input type="number" id="emi_months" value="12"></div>
+        </div>
+
+        <div>
+          <div class="small-muted">Monthly EMI</div>
+          <div class="result-box" id="emi_result">₹ 0.00</div>
+
+          <div class="small-muted">Total payable</div>
+          <div class="result-box" id="emi_total">₹ 0.00</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= FORECAST INTEREST ================= -->
+    <div id="forecastTab" class="tab-panel" style="display:none;">
+      <div class="panel">
+        <h4>Forecast Interest</h4>
+
+        <div class="input-row">
+          <div class="col">
+            <label>Date</label>
+            <input type="date" id="forecast_date">
+          </div>
+          <div class="col">
+            <label>Forecast Interest</label>
+            <div class="result-box" id="forecast_result">₹ 0.00</div>
+            <div class="small-muted">Days: <span id="forecast_days">0</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= PAYMENT TAB ================= -->
+    <div id="paymentTab" class="tab-panel" style="display:none;">
+      <div class="panel">
+        <h4>Make Payment</h4>
+
+        <form method="POST">
+          {% csrf_token %}
+
+          <div class="input-row">
+            <div class="col">
+              <label>Payment Amount</label>
+              <input type="number" step="0.01" name="payment_amount" id="payment_amount">
+            </div>
+
+            <div class="col sm">
+              <label>Medium</label>
+              <select name="medium">
                 <option value="cash">Cash</option>
                 <option value="upi">UPI</option>
-                <option value="bank">Bank Transfer</option>
-            </select>
-        </div>
+                <option value="bank">Bank</option>
+              </select>
+            </div>
+          </div>
 
-        <div class="input-box">
-            <label>Notes (optional)</label>
-            <textarea name="notes"></textarea>
-        </div>
+          <div class="input-row">
+            <div class="col">
+              <label>Notes</label>
+              <input type="text" name="notes">
+            </div>
+          </div>
 
-        <div class="info-box">
-            Remaining Balance Preview: <strong>₹ <span id="remaining_balance">{{ closing_amount }}</span></strong>
-        </div>
+          <div class="info">
+            Pending interest: <strong>₹ {{ pending_interest }}</strong><br>
+            Closing amount: <strong>₹ {{ closing_amount }}</strong>
+          </div>
 
-        <button type="submit" class="pay-btn">Confirm Payment</button>
-    </form>
+          <div class="pay-actions">
+            <button type="button" class="btn-outline" id="previewBtn">Preview</button>
+            <button type="submit" class="btn-primary">Confirm Payment</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+  </div>
 </div>
 
 
+
+<!-- ====================== Javascript ====================== -->
 <script>
-function toggleDetails() {
-    const box = document.getElementById("detailsBox");
-    box.style.display = box.style.display === "block" ? "none" : "block";
+/* Utility to parse numbers safely */
+function num(v){
+  v = (v === null || v === undefined) ? 0 : v;
+  if (typeof v === 'string') v = v.replace(/[,₹\s]/g,'');
+  let n = parseFloat(v);
+  return isNaN(n) ? 0 : n;
 }
 
-const inputAmount = document.getElementById("payment_amount");
-const remainingField = document.getElementById("remaining_balance");
-const closingAmount = parseFloat("{{ closing_amount }}");
-
-inputAmount.addEventListener("input", () => {
-    let pay = parseFloat(inputAmount.value) || 0;
-    let remain = closingAmount - pay;
-    if (remain < 0) remain = 0;
-    remainingField.textContent = remain.toFixed(2);
+/* Tabs logic */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', function(){
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    const name = tab.getAttribute('data-tab');
+    document.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
+    document.getElementById(name).style.display = 'block';
+  });
 });
+
+/* Toggle details */
+document.getElementById('toggleDetailsBtn').addEventListener('click', function(){
+  const el = document.getElementById('detailsPanel');
+  el.style.display = (el.style.display === 'block') ? 'none' : 'block';
+});
+
+/* Pre-fill numeric values from Django context */
+const DAILY_INTEREST = num("{{ daily_interest|default:0 }}");
+const PENDING_INTEREST = num("{{ pending_interest|default:0 }}");
+const REMAINING_PRINCIPAL = num("{{ remaining_principal|default:0 }}");
+const CLOSING_AMOUNT = num("{{ closing_amount|default:0 }}");
+const ANNUAL_RATE = num("{{ interest_rate|default:0 }}");
+
+/* --- Interest Simulation (days) --- */
+const simDaysEl = document.getElementById('sim_days');
+const simInterestEl = document.getElementById('sim_interest');
+const simDaysPanelEl = document.getElementById('simDays');
+const simInterestPanelEl = document.getElementById('simInterestPanel');
+const simulatedSummaryEl = document.getElementById('simulatedSummaryValue');
+
+function computeSimulated(days){
+  const d = Math.max(0, parseInt(days || 0));
+  return PENDING_INTEREST + (DAILY_INTEREST * d);
+}
+function updateSimInterest(){
+  const days = Math.max(0, parseInt(simDaysEl.value || 0));
+  const interest = computeSimulated(days);
+  simInterestEl.innerText = "₹ " + interest.toFixed(2);
+  simulatedSummaryEl && (simulatedSummaryEl.innerText = "₹ " + interest.toFixed(2));
+}
+simDaysEl.addEventListener('input', updateSimInterest);
+updateSimInterest();
+
+function updateSmallPanel(){
+  const days = Math.max(0, parseInt(simDaysPanelEl.value || 0));
+  const interest = computeSimulated(days);
+  simInterestPanelEl.innerText = "₹ " + interest.toFixed(2);
+  simulatedSummaryEl && (simulatedSummaryEl.innerText = "₹ " + interest.toFixed(2));
+}
+simDaysPanelEl.addEventListener('input', updateSmallPanel);
+updateSmallPanel();
+
+/* --- EMI Simulation --- */
+function calculateEMI(P, annualRatePercent, months){
+  const r = (annualRatePercent/100)/12; // monthly rate
+  const n = months;
+  if (r <= 0){
+    return { emi: (P/n), total: P };
+  }
+  const pow = Math.pow(1+r, n);
+  const emi = (P * r * pow) / (pow - 1);
+  const total = emi * n;
+  return { emi: emi, total: total };
+}
+const emiPrincipalEl = document.getElementById('emi_principal');
+const emiRateEl = document.getElementById('emi_rate');
+const emiMonthsEl = document.getElementById('emi_months');
+const emiResultEl = document.getElementById('emi_result');
+const emiTotalEl = document.getElementById('emi_total');
+
+function updateEmi(){
+  const P = num(emiPrincipalEl.value);
+  const rate = num(emiRateEl.value);
+  const m = Math.max(1, parseInt(emiMonthsEl.value||1));
+  const r = calculateEMI(P, rate, m);
+  emiResultEl.innerText = "₹ " + r.emi.toFixed(2);
+  emiTotalEl.innerText = "₹ " + r.total.toFixed(2);
+}
+emiPrincipalEl.addEventListener('input', updateEmi);
+emiRateEl.addEventListener('input', updateEmi);
+emiMonthsEl.addEventListener('input', updateEmi);
+updateEmi();
+
+/* --- Forecast Interest (date) --- */
+const forecastDateEl = document.getElementById('forecast_date');
+const forecastResultEl = document.getElementById('forecast_result');
+const forecastDaysEl = document.getElementById('forecast_days');
+
+function updateForecast(){
+  const d = forecastDateEl.value;
+  if (!d) {
+    forecastDaysEl.innerText = "0";
+    forecastResultEl.innerText = "₹ 0.00";
+    return;
+  }
+  const today = new Date();
+  const end = new Date(d);
+
+  const diffMs = end.setHours(0,0,0,0) - today.setHours(0,0,0,0);
+  const days = Math.max(0, Math.ceil(diffMs / (1000*60*60*24)));
+  const interest = DAILY_INTEREST * days;
+  forecastDaysEl.innerText = days;
+  forecastResultEl.innerText = "₹ " + interest.toFixed(2);
+}
+forecastDateEl && forecastDateEl.addEventListener('change', updateForecast);
+updateForecast();
+
+/* --- Payment preview & discount --- */
+const pendingInterestDisplay = document.getElementById('pendingInterestDisplay');
+const closingAmountDisplay = document.getElementById('closingAmountDisplay');
+const pendingInterest = num(pendingInterestDisplay ? pendingInterestDisplay.innerText : PENDING_INTEREST);
+const closingAmount = num(closingAmountDisplay ? closingAmountDisplay.innerText : CLOSING_AMOUNT);
+
+const applyDiscountCheckbox = document.getElementById('apply_discount');
+const discountPercentInput = document.getElementById('discount_percent');
+const paymentAmountInput = document.getElementById('payment_amount');
+const appliedInterestEl = document.getElementById('appliedInterest');
+const amountAfterDiscountEl = document.getElementById('amountAfterDiscount');
+
+applyDiscountCheckbox.addEventListener('change', function(){
+  discountPercentInput.disabled = !this.checked;
+  if (!this.checked) discountPercentInput.value = '';
+  computePaymentPreview();
+});
+
+discountPercentInput && discountPercentInput.addEventListener('input', computePaymentPreview);
+paymentAmountInput && paymentAmountInput.addEventListener('input', computePaymentPreview);
+
+function computePaymentPreview(){
+  const pay = num(paymentAmountInput.value);
+  let appliedInterest = pendingInterest;
+
+  if (applyDiscountCheckbox.checked){
+    const pct = Math.max(0, num(discountPercentInput.value));
+    const discount = (pendingInterest * pct / 100.0);
+    appliedInterest = Math.max(0, pendingInterest - discount);
+  }
+
+
+  let amountAfter = pay;
+
+  appliedInterestEl.innerText = appliedInterest.toFixed(2);
+  amountAfterDiscountEl.innerText = (pay).toFixed(2);
+}
+
+/* Preview button (does not submit) */
+document.getElementById('previewBtn').addEventListener('click', function(){
+  computePaymentPreview();
+  alert('Preview updated. Check applied interest and final amount below.');
+});
+
+
+document.getElementById('paymentForm').addEventListener('submit', function(e){
+  // Basic client-side check: ensure amount > 0
+  const pay = num(paymentAmountInput.value);
+  if (pay <= 0){
+    e.preventDefault();
+    alert('Please enter a payment amount greater than zero.');
+    return false;
+  }
+  // Optionally attach discount percent to form as hidden input
+  if (applyDiscountCheckbox.checked && num(discountPercentInput.value) > 0){
+    if (!document.getElementById('discount_percent_hidden')){
+      const h = document.createElement('input');
+      h.type = 'hidden'; h.name = 'discount_percent'; h.id = 'discount_percent_hidden';
+      h.value = discountPercentInput.value;
+      this.appendChild(h);
+    } else {
+      document.getElementById('discount_percent_hidden').value = discountPercentInput.value;
+    }
+  }
+  return true;
+});
+
+appliedInterestEl.innerText = pendingInterest.toFixed(2);
+amountAfterDiscountEl.innerText = "0.00";
+
+
+document.getElementById('pendingInterestDisplay').innerText = pendingInterest.toFixed(2);
+document.getElementById('closingAmountDisplay').innerText = closingAmount.toFixed(2);
 </script>
 
 {% endblock %}

@@ -1,22 +1,9 @@
 import requests
+from datetime import datetime, timedelta
 from django.conf import settings
 from django.http import JsonResponse
 from django.shortcuts import render
-from datetime import datetime, timedelta
-
-OUNCE_TO_GRAM = 31.1034768
-
-
-from django.conf import settings
 from django.utils import timezone
-import requests
-
-OUNCE_TO_GRAM = 31.1034768
-
-
-from django.conf import settings
-from django.utils import timezone
-import requests
 
 OUNCE_TO_GRAM = 31.1034768
 
@@ -141,4 +128,3 @@ def api_history(request):
         })
 
     return JsonResponse({"ok": True, "data": points})
-

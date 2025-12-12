@@ -5,180 +5,155 @@
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'css/pages.css' %}">
 <link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-
 <style>
-.accordion-item { border:1px solid #e5e7eb; border-radius:8px; margin-bottom:12px; background:#fff; }
-.preview-box { background:#fbfbfb; padding:12px; border-radius:8px; margin-top:8px; border:1px dashed #e5e7eb; }
+.item-row { border:1px solid #e5e7eb; padding:12px; border-radius:8px; margin-bottom:12px; background:#fff; }
+.action-buttons a { padding:4px 8px; font-size:12px; }
+.file-input-wrapper { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 </style>
 {% endblock %}
 
-{% block title %}Loan — Step 1 (Product){% endblock %}
+{% block title %}Add Loan — Step 1 (Product){% endblock %}
 
 {% block content %}
 <div class="entry-wrapper">
 
     <div class="steps-header">
         <div class="step-tab active">STEP 1<br><span>Product</span></div>
-        <div class="step-tab">STEP 2<br><span>Documents</span></div>
-        <div class="step-tab">STEP 3<br><span>OTP</span></div>
+        <div class="step-tab">STEP 2<br><span>Loan Details</span></div>
+        <div class="step-tab">STEP 3<br><span>Documents</span></div>
+        <div class="step-tab">STEP 4<br><span>OTP</span></div>
     </div>
 
     <div class="entry-card">
-        <h2 class="step-title">Add Loan – Product Details</h2>
-        <p class="step-desc">Add gold items and loan details.</p>
 
+        <h2 class="step-title">Product Details</h2>
+        <p class="step-desc">Add gold items before moving to loan details.</p>
+
+        <!-- ===================================================== -->
+        <!-- SECTION 1 — EXISTING ITEMS -->
+        <!-- ===================================================== -->
+        <div class="card">
+            <h4>Added Items</h4>
+            <div style="margin-bottom:10px;"><strong>Total grams of items:</strong> {{ total_grams }} g</div>
+
+            {% if loan.gold_items.count %}
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                {% for item in loan.gold_items.all %}
+                <div class="item-row">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <div>
+                            <strong>{{ item.item_name }} ({{ item.carat_value }}K)</strong>
+                            <div>Grams: {{ item.grams }} g</div>
+                            {% if item.description %}
+                                <div>{{ item.description }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="action-buttons" style="display:flex;gap:8px;">
+                            <a href="{% url 'gold_loan:delete_gold_item' item.id %}"
+                               onclick="return confirm('Delete this item?');"
+                               class="btn btn-sm btn-outline-danger">
+                                Delete
+                            </a>
+                        </div>
+                    </div>
+
+                    {% if item.images.count %}
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                        {% for img in item.images.all %}
+                        <img src="{{ img.image.url }}" style="width:80px;height:80px;object-fit:cover;border-radius:8px;">
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+                <p class="text-muted">No items added yet.</p>
+            {% endif %}
+        </div>
+
+        <!-- ===================================================== -->
+        <!-- SECTION 2 — NEW PRODUCT FORM -->
+        <!-- ===================================================== -->
         <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
 
-            {{ gold_formset.management_form }}
+            <div class="card" style="margin-top:20px;">
+                <h4>Add New Gold Item (Minimum 2 images required)</h4>
 
-            <div class="card" style="margin-top:16px;">
-                <h4>Gold Items</h4>
+                {% if gold_item_form.non_field_errors %}
+                <div class="alert alert-danger">{{ gold_item_form.non_field_errors }}</div>
+                {% endif %}
 
-                <div class="accordion" id="goldItemsAccordion">
+                <div class="item-row">
 
-                    {% for form in gold_formset %}
-                    <div class="accordion-item">
+                    <div class="required-field">{{ gold_item_form.item_name.label_tag }} {{ gold_item_form.item_name }}</div>
 
-                        
+                    <div class="required-field">{{ gold_item_form.carat_value.label_tag }} {{ gold_item_form.carat_value }}</div>
 
-                        <div id="collapse{{ forloop.counter }}"
-                             class="accordion-collapse collapse {% if forloop.first %}show{% endif %}"
-                             data-bs-parent="#goldItemsAccordion">
+                    <div class="required-field">{{ gold_item_form.grams.label_tag }} {{ gold_item_form.grams }}</div>
 
-                            <div class="accordion-body">
+                    <div>{{ gold_item_form.description.label_tag }} {{ gold_item_form.description }}</div>
 
-                                {{ form.non_field_errors }}
+                    <hr>
 
-                                <div>{{ form.item_name.label_tag }} {{ form.item_name }}</div>
-                                <div>{{ form.carat_value.label_tag }} {{ form.carat_value }}</div>
-                                <div>{{ form.grams.label_tag }} {{ form.grams }}</div>
-                                <div>{{ form.description.label_tag }} {{ form.description }}</div>
-
-                                <hr>
-
-                                <!-- Image 1 -->
-                                <div>
-                                    <label>Image 1 *</label>
-                                    <div class="file-input-wrapper">
-                                        {{ form.image_1 }}
-                                        <button type="button"
-                                                class="btn outline open-camera"
-                                                data-target="{{ form.image_1.id_for_label }}">
-                                            Use Camera
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Image 2 -->
-                                <div>
-                                    <label>Image 2 *</label>
-                                    <div class="file-input-wrapper">
-                                        {{ form.image_2 }}
-                                        <button type="button"
-                                                class="btn outline open-camera"
-                                                data-target="{{ form.image_2.id_for_label }}">
-                                            Use Camera
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Image 3 -->
-                                <div>
-                                    <label>Image 3</label>
-                                    <div class="file-input-wrapper">
-                                        {{ form.image_3 }}
-                                        <button type="button"
-                                                class="btn outline open-camera"
-                                                data-target="{{ form.image_3.id_for_label }}">
-                                            Use Camera
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <!-- Image 4 -->
-                                <div>
-                                    <label>Image 4</label>
-                                    <div class="file-input-wrapper">
-                                        {{ form.image_4 }}
-                                        <button type="button"
-                                                class="btn outline open-camera"
-                                                data-target="{{ form.image_4.id_for_label }}">
-                                            Use Camera
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {% if gold_formset.can_delete %}
-                                <div style="margin-top:10px;">
-                                    {{ form.DELETE }} <label>Remove item</label>
-                                </div>
-                                {% endif %}
-                            </div>
-
-
-                        </div>
+                    <!-- IMAGE 1 + CAMERA -->
+                    <label class="required-field">Image 1 *</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_1 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_1.id_for_label }}">
+                            Use Camera
+                        </button>
                     </div>
-                    {% endfor %}
+
+                    <!-- IMAGE 2 + CAMERA -->
+                    <label class="required-field">Image 2 *</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_2 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_2.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
+                    <!-- IMAGE 3 + CAMERA -->
+                    <label>Image 3</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_3 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_3.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
+                    <!-- IMAGE 4 + CAMERA -->
+                    <label>Image 4</label>
+                    <div class="file-input-wrapper">
+                        {{ gold_item_form.image_4 }}
+                        <button type="button" class="btn outline open-camera"
+                                data-target="{{ gold_item_form.image_4.id_for_label }}">
+                            Use Camera
+                        </button>
+                    </div>
+
                 </div>
             </div>
 
-            <div class="card">
-                <h4>Loan Details</h4>
+            <div style="margin-top:18px;display:flex;justify-content:flex-end;gap:12px;">
+                <button type="submit" name="action" value="add_more" class="btn btn-outline">Save & Add Another Item</button>
 
-                <div>{{ loan_form.lot_no.label_tag }} {{ loan_form.lot_no }}</div>
-                <div>{{ loan_form.approved_net_grams.label_tag }} {{ loan_form.approved_net_grams }}</div>
-                <div>{{ loan_form.price_per_gram.label_tag }} {{ loan_form.price_per_gram }}</div>
-                <div>{{ loan_form.interest_rate.label_tag }} {{ loan_form.interest_rate }}</div>
-                <div>{{ loan_form.interest_period_days.label_tag }} {{ loan_form.interest_period_days }}</div>
-            </div>
-
-            <div class="preview-box">
-                <strong>Preview Calculations</strong>
-                <div style="display:flex; gap:16px; margin-top:8px;">
-                    <div>Daily interest: <span id="dailyVal">—</span></div>
-                    {% comment %} <div>Interest for <span id="daysVal">0</span> days:
-                        <span id="periodVal">—</span>
-                    </div> {% endcomment %}
-                </div>
-            </div>
-
-            <div style="margin-top:18px; display:flex; justify-content:flex-end; gap:12px;">
-                <a href="{% url 'gold_loan:customer_loans' customer.id %}" class="btn btn-secondary">Back</a>
-                <button type="submit" class="btn btn-primary">Continue →</button>
+                <button type="submit" name="action" value="proceed_next" class="btn btn-primary">
+                    Proceed → Loan Details
+                </button>
             </div>
         </form>
+
     </div>
 </div>
 
-<script>
-function parseNum(v){ if(!v) return 0; return parseFloat(v.toString().replace(/,/g,'')) || 0; }
-
-function compute(){
-  let p = document.querySelector('[name="price_per_gram"]');
-  let g = document.querySelector('[name="approved_net_grams"]');
-  let r = document.querySelector('[name="interest_rate"]');
-  let d = document.querySelector('[name="interest_period_days"]');
-
-  let principal = parseNum(p?.value) * parseNum(g?.value);
-  let rate = parseNum(r?.value);
-  let days = parseNum(d?.value);
-
-  let daily = (principal * rate) / (365 * 100);
-  let period = daily * days;
-
-  document.getElementById("dailyVal").innerText = "₹" + daily.toFixed(2);
-  document.getElementById("periodVal").innerText = "₹" + period.toFixed(2);
-  document.getElementById("daysVal").innerText = days;
-}
-
-document.addEventListener('input', compute);
-window.addEventListener('load', compute);
-</script>
-
 {% include 'gold_loan/camera.html' %}
 <script src="{% static 'js/camera.js' %}"></script>
-
 
 {% endblock %}

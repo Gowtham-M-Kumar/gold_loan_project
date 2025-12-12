@@ -1,0 +1,203 @@
+{% extends 'gold_loan/base.html' %}
+{% load static %}
+
+{% block head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/pages.css' %}">
+<link rel="stylesheet" href="{% static 'css/loan-entry.css' %}">
+{% endblock %}
+
+{% block title %}Loan — Step 3{% endblock %}
+
+{% block content %}
+
+<div class="entry-wrapper">
+
+    <div class="steps-header">
+            <div class="step-tab">STEP 1<br><span>Personal</span></div>
+            <div class="step-tab">STEP 2<br><span>Product</span></div>
+            <div class="step-tab active">STEP 3<br><span>Documents</span></div>
+            <div class="step-tab">STEP 4<br><span>OTP</span></div>
+    </div>
+
+    <div class="entry-card">
+
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+
+            {% if is_existing_customer %}
+                <input type="hidden" name="existing_customer" value="{{ customer.id }}">
+            {% endif %}
+
+            <h2 class="step-title">
+                {% if is_existing_customer %}Add Loan – Documents{% else %}Upload Documents{% endif %}
+            </h2>
+
+            {{ document_formset.management_form }}
+
+            <!-- DOCUMENT LIST -->
+            <div id="documentList">
+                {% for form in document_formset %}
+                <div class="item-box doc-item">
+
+                    {{ form.non_field_errors }}
+
+                    <div>
+                        <label>Document Type *</label>
+                        {{ form.document_type }}
+                    </div>
+
+                    <div class="other-doc-field" style="display:none;">
+                        <label>Enter Document Name *</label>
+                        {{ form.other_document_name }}
+                    </div>
+
+                    <div style="margin-top:8px;">
+                        <label>Upload Document *</label>
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            {{ form.file }}
+                            <button type="button" class="btn outline open-camera" style="white-space:nowrap;">Use Camera</button>
+                            <button type="button" class="btn outline remove-doc" style="margin-left:8px;">Remove</button>
+                        </div>
+                    </div>
+
+                </div>
+                {% endfor %}
+            </div>
+
+            <!-- ADD MORE DOCUMENT BUTTON -->
+            <button type="button" id="addMoreDocs" class="btn outline" style="margin-top:12px;">
+                + Add More Document
+            </button>
+
+            <div class="footer-nav" style="margin-top:18px;">
+                {% if is_existing_customer %}
+                    <a href="{% url 'gold_loan:add_loan_step2' customer.id %}" class="btn outline">← Back</a>
+                {% else %}
+                    <a href="{% url 'gold_loan:loan_entry_sub_step2' %}" class="btn outline">← Back</a>
+                {% endif %}
+                <button type="submit" class="btn">Continue →</button>
+            </div>
+
+        </form>
+
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  
+  function attachCameraButtons() {
+    document.querySelectorAll(".doc-item").forEach(item => {
+        const fileInput = item.querySelector('input[type="file"]');
+        const camBtn = item.querySelector(".open-camera");
+
+        if (camBtn && fileInput) {
+            camBtn.onclick = () => {
+                fileInput.setAttribute("accept", "image/*");
+                fileInput.setAttribute("capture", "environment");  
+                fileInput.click();
+            };
+        }
+    });
+  }
+
+  function attachRemoveButtons() {
+    const list = document.getElementById("documentList");
+    const totalForms = document.getElementById("id_documents-TOTAL_FORMS");
+
+    document.querySelectorAll(".remove-doc").forEach(btn => {
+        btn.onclick = () => {
+            const items = list.querySelectorAll(".doc-item");
+
+            if (items.length === 1) {
+                alert("At least one document is required.");
+                return;
+            }
+
+            btn.closest(".doc-item").remove();
+
+            // Reindex forms after deletion
+            const newItems = list.querySelectorAll(".doc-item");
+            newItems.forEach((item, idx) => {
+                item.querySelectorAll("[name]").forEach(el => {
+                    el.name = el.name.replace(/documents-\d+-/, `documents-${idx}-`);
+                });
+                item.querySelectorAll("[id]").forEach(el => {
+                    el.id = el.id.replace(/documents-\d+-/, `documents-${idx}-`);
+                });
+                item.querySelectorAll("[for]").forEach(el => {
+                    el.htmlFor = el.htmlFor.replace(/documents-\d+-/, `documents-${idx}-`);
+                });
+            });
+
+            totalForms.value = newItems.length;
+
+            attachCameraButtons();
+            attachRemoveButtons();
+        };
+    });
+  }
+
+  function attachAddButton() {
+    const list = document.getElementById("documentList");
+    const addBtn = document.getElementById("addMoreDocs");
+    const totalForms = document.getElementById("id_documents-TOTAL_FORMS");
+
+    addBtn.onclick = () => {
+        const first = list.querySelector(".doc-item");
+        const clone = first.cloneNode(true);
+
+        // Clear cloned values
+        clone.querySelectorAll("input, textarea, select").forEach(el => {
+            if (el.type === "file") {
+                const fresh = document.createElement("input");
+                fresh.type = "file";
+                fresh.name = el.name;
+                fresh.className = el.className;
+                el.parentNode.replaceChild(fresh, el);
+            } else if (el.tagName === "SELECT") {
+                el.selectedIndex = 0;
+            } else {
+                el.value = "";
+            }
+        });
+
+        list.appendChild(clone);
+
+        // Reindex after adding
+        const items = list.querySelectorAll(".doc-item");
+        items.forEach((item, idx) => {
+            item.querySelectorAll("[name]").forEach(el => {
+                el.name = el.name.replace(/documents-\d+-/, `documents-${idx}-`);
+            });
+            item.querySelectorAll("[id]").forEach(el => {
+                el.id = el.id.replace(/documents-\d+-/, `documents-${idx}-`);
+            });
+            item.querySelectorAll("[for]").forEach(el => {
+                el.htmlFor = el.htmlFor.replace(/documents-\d+-/, `documents-${idx}-`);
+            });
+        });
+
+        totalForms.value = items.length;
+
+        attachCameraButtons();
+        attachRemoveButtons();
+    };
+  }
+
+  // Initialize
+  attachCameraButtons();
+  attachRemoveButtons();
+  attachAddButton();
+
+});
+</script>
+
+
+{% include 'gold_loan/camera.html' %}
+<script src="{% static 'js/camera.js' %}"></script>
+
+
+
+{% endblock %}

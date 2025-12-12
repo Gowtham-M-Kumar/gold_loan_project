@@ -6,12 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Gold Loan{% endblock %}</title>
 
-    <!-- FONTS & ICONS -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Outlined" rel="stylesheet">
     <script src="https://unpkg.com/feather-icons"></script>
 
-    <!-- GLOBAL CSS -->
     <link rel="stylesheet" href="{% static 'css/ga-layout.css' %}">
     <link rel="stylesheet" href="{% static 'css/pages.css' %}">
     {% comment %} <link rel="stylesheet" href="{% static 'css/base.css' %}"> {% endcomment %}
@@ -75,6 +73,15 @@
                 <span class="material-icons-outlined">article</span>
                 <span>All Loans</span>
             </a>
+
+            <a class="ga-nav-item" href="{% url 'gold_loan:closed_loans' %}">
+                <span class="material-icons-outlined">check_circle</span>
+                <span>Closed Loans</span>
+            </a>
+            {% comment %} <a class="ga-nav-item" href="{% url 'gold_loan:fully_paid_loans' %}">
+                <span class="material-icons-outlined">paid</span>
+                <span>Fully Paid Loans</span>
+            </a> {% endcomment %}
 
             <a class="ga-nav-item" href="{% url 'gold_loan:customers' %}">
                 <span class="material-icons-outlined">group</span>
@@ -149,11 +156,10 @@
 
 
 
-
-
 <script>
-
-/* 100% CHROME AUDIO UNLOCK             */
+/* -------------------------------------------------
+   AUDIO UNLOCK (unchanged)
+---------------------------------------------------*/
 document.addEventListener("click", unlockAudio, { once: true });
 document.addEventListener("keydown", unlockAudio, { once: true });
 
@@ -161,7 +167,7 @@ function unlockAudio() {
     const audio = document.getElementById("successSound");
     if (!audio) return;
 
-    audio.volume = 0.001;  
+    audio.volume = 0.001;
 
     const playAttempt = audio.play();
 
@@ -180,18 +186,20 @@ function unlockAudio() {
 
 function retryUnlock() {
     const audio = document.getElementById("successSound");
-
-    // retry on NEW interaction
     document.addEventListener("click", unlockAudio, { once: true });
     document.addEventListener("keydown", unlockAudio, { once: true });
 }
 
-
+/* -------------------------------------------------
+   FEATHER ICONS (unchanged)
+---------------------------------------------------*/
 document.addEventListener("DOMContentLoaded", () => {
     if (window.feather) feather.replace();
 });
 
-
+/* -------------------------------------------------
+   SIDEBAR TOGGLE (unchanged)
+---------------------------------------------------*/
 const toggleBtn = document.getElementById("sidebarToggle");
 if (toggleBtn) {
     toggleBtn.addEventListener("click", () => {
@@ -199,9 +207,11 @@ if (toggleBtn) {
     });
 }
 
+/* -------------------------------------------------
+   ACTIVE NAVIGATION HIGHLIGHT (unchanged)
+---------------------------------------------------*/
 document.addEventListener("DOMContentLoaded", () => {
     const currentURL = window.location.pathname;
-
     document.querySelectorAll(".ga-nav-item").forEach(item => {
         if (item.getAttribute("href") === currentURL) {
             item.classList.add("active");
@@ -209,16 +219,15 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 });
 
-/************** GET SEARCH URL FROM DATASET **************/
+/* -------------------------------------------------
+   SEARCH BOX (unchanged)
+---------------------------------------------------*/
 function getSearchURL() {
     const holder = document.getElementById("djangoData");
-    return holder?.dataset?.searchUrl || "";  // final corrected method
+    return holder?.dataset?.searchUrl || "";
 }
 
-
-
 document.addEventListener("DOMContentLoaded", function () {
-
     const searchInput = document.getElementById("customerSearch");
     const suggestionBox = document.getElementById("searchSuggestions");
 
@@ -233,7 +242,6 @@ document.addEventListener("DOMContentLoaded", function () {
     let timeout = null;
     let activeIndex = -1;
 
-    
     searchInput.addEventListener("input", function () {
         const query = this.value.trim();
         clearTimeout(timeout);
@@ -248,7 +256,6 @@ document.addEventListener("DOMContentLoaded", function () {
         timeout = setTimeout(() => fetchResults(query), 200);
     });
 
-    /************** FETCH AJAX RESULTS **************/
     function fetchResults(query) {
         fetch(`${SEARCH_URL}?q=${encodeURIComponent(query)}`, {
             method: "GET",
@@ -269,7 +276,6 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    /************** RENDER SUGGESTIONS **************/
     function renderResults(results) {
         if (!results.length) {
             suggestionBox.innerHTML =
@@ -285,13 +291,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
         suggestionBox.style.display = "block";
 
-        // Click Events
         suggestionBox.querySelectorAll(".suggest-item").forEach(item => {
             item.addEventListener("click", () => window.location.href = item.dataset.url);
         });
     }
 
-    /************** KEYBOARD NAVIGATION **************/
     searchInput.addEventListener("keydown", function (e) {
         const items = suggestionBox.querySelectorAll(".suggest-item");
         if (!items.length) return;
@@ -317,14 +321,12 @@ document.addEventListener("DOMContentLoaded", function () {
         if (items[activeIndex]) items[activeIndex].classList.add("active-item");
     }
 
-    /************** CLICK OUTSIDE TO CLOSE **************/
     document.addEventListener("click", function (e) {
         if (!searchInput.contains(e.target) && !suggestionBox.contains(e.target)) {
             suggestionBox.style.display = "none";
         }
     });
 
-    /************** ESCAPE HTML UTILITY **************/
     function escapeHtml(str) {
         return String(str)
             .replace(/&/g, "&amp;")
@@ -333,12 +335,11 @@ document.addEventListener("DOMContentLoaded", function () {
             .replace(/"/g, "&quot;")
             .replace(/'/g, "&#039;");
     }
+});
 
-}); // END SEARCH CODE
-
-/****************************************/
-/* SUCCESS POPUP + SOUND (iOS Style)    */
-/****************************************/
+/* -------------------------------------------------
+   NOTIFICATION + SOUND (THIS IS THE ONLY MODIFIED AREA)
+---------------------------------------------------*/
 document.addEventListener("DOMContentLoaded", function () {
 
     const message = document.querySelector(".django-message");
@@ -346,11 +347,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
     let text = message.innerText;
     let isPayment = false;
+    let isOTP = false;
 
-    // Detect payment-type message
     if (text.startsWith("PAYMENT_SUCCESS::")) {
         isPayment = true;
         text = text.replace("PAYMENT_SUCCESS::", "");
+    }
+
+    if (text.startsWith("OTP_SUCCESS::")) {
+        isOTP = true;
+        text = text.replace("OTP_SUCCESS::", "");
     }
 
     const popup = document.getElementById("popupSuccess");
@@ -359,13 +365,26 @@ document.addEventListener("DOMContentLoaded", function () {
     msgBox.innerText = text;
     popup.classList.add("show");
 
-    // Select correct sound
     const loanSound = document.getElementById("successSound");
     const paymentSound = document.getElementById("paymentSound");
 
-    const soundToPlay = isPayment ? paymentSound : loanSound;
+    let soundToPlay = null;
 
-    // 🔥 Added safe null-check
+    /* 🔊 SOUND RULES:
+        - Payment success → YES sound
+        - OTP success → YES sound
+        - Any other success → NO sound
+    */
+    if (isPayment) {
+        soundToPlay = paymentSound;
+    } 
+    else if (isOTP) {
+        soundToPlay = loanSound;
+    }
+    else {
+        soundToPlay = null;  
+    }
+
     if (soundToPlay) {
         try {
             soundToPlay.currentTime = 0;
@@ -373,8 +392,6 @@ document.addEventListener("DOMContentLoaded", function () {
         } catch (err) {
             console.warn("Notification sound blocked:", err);
         }
-    } else {
-        console.warn("⚠ No audio element found for notification.");
     }
 
     setTimeout(() => {
@@ -382,11 +399,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }, 8000);
 
 });
-
-
-
-
 </script>
+
 
 
 
